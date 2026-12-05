@@ -179,7 +179,8 @@ and the form measures of the text. LLM answers are logged as notes.
 ## Findings so far
 
 Written up in `reports/`: `findings-20261205-run1.md` and `-run2.md` (step 4: plain Qwen against Qwen with an
-Olvasó) and `findings-20261205-introspect.md` (the introspection experiments).
+Olvasó) and `findings-20261205-introspect.md` and `-introspect2.md` (the introspection experiments; the second run
+with the felt sense).
 
 ## Licence and credits
 
