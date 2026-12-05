@@ -4,7 +4,7 @@ A chat in which an **Olvasó** (the reader of [endolexis](https://github.com/csi
 middle, the outside world is text, and an LLM will be its mouth.
 
 The Olvasó does not understand the text. It feels its form, word by word: length, rhythm, repetition, novelty,
-questions, address, emotional colour (note 2, *a textuális külvilág*). From that and its own working it keeps the
+questions, address, emotional colour. From that and its own working it keeps the
 **12-dimensional core** of note 3. Every run is logged and can be replayed exactly.
 
 ## Plan
@@ -15,7 +15,7 @@ questions, address, emotional colour (note 2, *a textuális külvilág*). From t
 3. **A local web chat** with the Olvasó's live state beside it (done)
 4. **Plain Qwen against Qwen with an Olvasó**, on the same conversations: did it level up? (this version)
 
-## Install (Windows, PowerShell, in E:\Claude\ChatEL)
+## Install (Windows, PowerShell)
 
 ```
 py -3.13 -m venv .venv
