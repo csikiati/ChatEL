@@ -1,0 +1,20 @@
+# ChatEL settings. Every run writes the settings it used into its log, so a run can be replayed.
+
+[llm]
+provider = "ollama"                     # "ollama", or "echo" (a stand-in that needs no model, for tests)
+base_url = "http://localhost:11434"
+model = "qwen2.5:3b"
+temperature = 0.7
+timeout_s = 120
+
+[olvaso]
+seed = 1
+language = "en"                         # "en" (Qwen 3B writes poor Hungarian); "auto" or "hu" still work
+max_quiet_ticks = 240                   # a pause between messages is felt as at most this many quiet ticks (1 tick = 0.25 s)
+
+[log]
+folder = "runs"
+
+[bridge]
+candidates = 3                          # how many answers the LLM offers; the Olvasó picks one
+instructions = "en"                     # the LLM is instructed in English ("same": in the answer's language)

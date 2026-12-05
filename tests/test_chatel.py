@@ -1,0 +1,218 @@
+import json
+import os
+
+from chatel import Reader, DIMS, message_features, word_events
+from chatel.reader import replay
+from chatel.__main__ import main
+
+
+def test_text_senses():
+    ev = word_events("Ki vagy te? Talán én vagyok.", "hu")
+    assert [e["w"] for e in ev] == ["ki", "vagy", "te", "talán", "én", "vagyok"]
+    assert ev[2]["question"] and ev[2]["you"] and ev[3]["uncertain"] and ev[4]["me"]
+    f = message_features("Ki vagy te? Talán én vagyok.", "hu")
+    assert f["words"] == 6 and f["sentences"] == 2 and f["questions"] == 0.5
+
+
+def test_state_is_12d_and_bounded():
+    rd = Reader(seed=3)
+    rec = rd.read("Szia! Hogy vagy ma? Remélem, jól.", "you", 0.0)
+    assert list(rec["state"]) == DIMS and list(rec["read"]) == DIMS
+    assert all(0.0 <= v <= 1.0 for v in rec["state"].values())
+
+
+def test_same_seed_same_life_and_replay(tmp_path):
+    log = tmp_path / "run.jsonl"
+    a = Reader(seed=5, log_path=str(log))
+    b = Reader(seed=5)
+    texts = [("Itt vagyok. Hallasz?", "you", 0.0), ("Hallak. Itt vagyok.", "llm", 3.5),
+             ("Ki vagy te, aki most olvasol?", "you", 11.0)] * 4
+    for i, (t, s, at) in enumerate(texts):
+        at += 20 * (i // 3)
+        ra = a.read(t, s, at)
+        rb = b.read(t, s, at)
+        assert ra["state"] == rb["state"]
+    n, bad = replay(str(log))
+    assert n == len(texts) and not bad
+
+
+def test_rereading_changes_it():
+    rd = Reader(seed=1)
+    first = rd.read("A fény lassan átmegy a szobán.", "file", 0.0)["read"]
+    for i in range(20):
+        last = rd.read("A fény lassan átmegy a szobán.", "file", 2.0 * (i + 1))["read"]
+    assert last["novelty"] < first["novelty"]      # the same line becomes familiar
+    assert last != first
+
+
+def test_cli_read(tmp_path, monkeypatch):
+    src = os.path.join(os.path.dirname(__file__), "..", "examples", "vers.txt")
+    monkeypatch.chdir(tmp_path)
+    assert main(["read", os.path.abspath(src), "--times", "2"]) == 0
+    logs = os.listdir(tmp_path / "runs")
+    assert len(logs) == 1
+    assert main(["replay", str(tmp_path / "runs" / logs[0])]) == 0
+
+
+def test_cli_chat_with_stand_in(tmp_path, monkeypatch):
+    (tmp_path / "config.toml").write_text('[llm]\nprovider = "echo"\n', encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    for plain, other in ((True, "llm"), (False, "self")):
+        lines = iter(["Szia, ki vagy te?", "/state", "/why", "Mesélj magadról!", "/quit"])
+        monkeypatch.setattr("builtins.input", lambda _: next(lines))
+        assert main(["chat"] + (["--plain"] if plain else [])) == 0
+        log = sorted((tmp_path / "runs").glob("*chat-plain.jsonl" if plain else "*-chat.jsonl"))[-1]
+        recs = [json.loads(l) for l in log.read_text(encoding="utf-8").splitlines()]
+        assert [r["speaker"] for r in recs if r["type"] == "read"] == ["you", other, "you", other]
+        n, bad = replay(str(log))
+        assert n == 4 and not bad
+
+
+def test_bridge_plan_follows_state():
+    from chatel.bridge import plan
+    base = {k: 0.5 for k in DIMS}            # relative state: everything as usual
+    p = plan(base)
+    assert p["intent"] == "speak" and "1" <= str(p["sentences"]) <= "4"
+    unsure = dict(base, uncertainty=0.7, novelty=0.6)
+    q = plan(unsure, ["fény"])
+    assert q["intent"] == "ask" and "unsure" in q["rules"] and "curious" in q["rules"]
+    assert q["temperature"] > p["temperature"] and "fény" in q["system"]
+    tired = dict(base, charge=0.1, agency=0.1, connection=0.1)
+    assert plan(tired)["intent"] == "silent"
+    assert "0." not in p["system"]            # the LLM never sees a number
+    many = dict(base, valence=0.9, charge=0.8, uncertainty=0.9, coherence=0.2, rhythm=0.9, complexity=0.1)
+    assert len(plan(many)["rules"]) == 4 and plan(many)["rules"][0] in ("warm", "unsure", "steady", "simple")
+
+
+def test_choose_leaves_the_reader_untouched():
+    from chatel.bridge import choose, plan
+    rd = Reader(seed=2)
+    rd.read("Ki vagy te? Hallasz engem?", "you", 0.0)
+    before = (rd.s12.state(), rd.e.age, len(rd.e.n))
+    p = dict(plan(rd.s12.read_state()), intent="ask", sentences=1, words=[])
+    i, scores = choose(rd, ["Itt vagyok.", "Ki vagy te, aki most kérdez?", " ".join(["Hosszú mondat, amely sehova sem vezet, csak megy."] * 6)], p, 3.0)
+    assert (rd.s12.state(), rd.e.age, len(rd.e.n)) == before
+    assert i == 1 and len(scores) == 3          # the short question is what it wanted
+
+
+def test_speak_reads_its_own_words():
+    from chatel.bridge import speak
+    from chatel.llm import Echo
+    rd = Reader(seed=4)
+    rd.read("Szia! Hogy vagy ma?", "you", 0.0)
+    age = rd.e.age
+    text, rec = speak(rd, Echo(), [dict(role="user", content="Szia! Hogy vagy ma?")], 2.0, n=3, seed=10)
+    assert text == rec["candidates"][rec["chosen"]] and len(rec["candidates"]) == 3
+    assert rd.e.age > age                       # it read itself
+
+
+def test_language_and_voice_discipline():
+    from chatel.textsense import detect_lang
+    from chatel.bridge import plan, _form_fit, tidy
+    assert detect_lang("Hi, what is your current state?") == "en"
+    assert detect_lang("Szia, hogy vagy ma?") == "hu"
+    rd = Reader(seed=1)
+    rd.read("Hi, what is your current state?", "you", 0.0)
+    assert rd.reply_lang == "en"
+    s = rd.s12.read_state()
+    p = plan(s, [], rd.reply_lang)
+    assert "Answer in English" in p["system"] and p["inner"].startswith("[Olvas")
+    hu = plan(s, [], "hu")                      # a Hungarian answer, instructed in English
+    assert hu["lang"] == "hu" and hu["instructions"] == "en" and "magyarul" in hu["system"]
+    assert "Legfeljebb" in plan(s, [], "hu", "same")["system"]
+    stock = "Certainly! As an AI, I don't have a state. How can I assist you today?"
+    own = "Something moved when you asked. I am not sure what it was."
+    assert _form_fit(stock, p, "en") < _form_fit(own, p, "en")
+    assert tidy("One. Two that was cut off in", dict(p, sentences=2)) == "One."
+
+
+def test_web_session(tmp_path, monkeypatch):
+    import threading, urllib.request
+    from http.server import ThreadingHTTPServer
+    from chatel import config
+    from chatel.web import App, make_handler
+    monkeypatch.chdir(tmp_path)
+    cfg = config.load()
+    cfg["llm"]["provider"] = "echo"
+    app = App(cfg)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        return json.loads(urllib.request.urlopen(req).read())
+    try:
+        assert b"ChatEL" in urllib.request.urlopen(base + "/").read()
+        s = post("/api/say", {"text": "Szia! Ki vagy te?"})
+        assert [m["who"] for m in s["messages"]] == ["you", "olvaso"] and s["why"]["candidates"]
+        assert len(s["timeline"]) == 3 and set(s["timeline"][-1]["read"]) == set(DIMS)
+        s = post("/api/new", {"mode": "plain"})
+        assert s["mode"] == "plain" and s["messages"] == []
+        s = post("/api/say", {"text": "Hello there, how are you?"})
+        assert [m["who"] for m in s["messages"]] == ["you", "llm"]
+    finally:
+        srv.shutdown()
+
+
+def test_repeating_itself_costs():
+    from chatel.bridge import repetition, choose, plan
+    earlier = ["Good idea to believe. Children find magic in simple things."]
+    assert repetition("Good idea to believe. Children cherish innocence.", earlier) > 0.4
+    assert repetition("Adults find it in music, in a friend's voice, in a quiet morning.", earlier) < 0.1
+    rd = Reader(seed=2)
+    rd.read("Can adults find magic in simple things?", "you", 0.0)
+    p = plan(rd.s12.read_state(), [], "en")
+    i, sc = choose(rd, ["Good idea to believe. Children find magic in simple things.",
+                        "Adults find it in music, in a friend's voice, in a quiet morning."], p, 2.0, earlier)
+    assert i == 1 and sc[0]["repeat"] == 1.0
+
+
+def test_compare_with_stand_in(tmp_path, monkeypatch):
+    from chatel.compare import spearman
+    assert spearman([1, 2, 3, 4], [10, 20, 30, 40]) == 1.0 and spearman([1, 1, 1], [1, 2, 3]) is None
+    (tmp_path / "config.toml").write_text('[llm]\nprovider = "echo"\n', encoding="utf-8")
+    scripts = os.path.join(os.path.dirname(__file__), "..", "examples", "scripts")
+    monkeypatch.chdir(tmp_path)
+    assert main(["compare", os.path.join(scripts, "rhythm_en.txt"), os.path.join(scripts, "reading_en.txt"),
+                 "--seeds", "2"]) == 0
+    md = [f for f in os.listdir(tmp_path / "reports") if f.endswith(".md")][0]
+    text = (tmp_path / "reports" / md).read_text(encoding="utf-8")
+    assert "| Measure | Plain | Olvasó |" in text and "### rhythm_en" in text and "### reading_en" in text
+    data = json.loads((tmp_path / "reports" / md.replace(".md", ".json")).read_text(encoding="utf-8"))
+    assert len(data["results"]) == 4 and data["pooled"]["olvaso"]["repetition"] is not None
+
+
+def test_spoken_instructions_are_caught():
+    from chatel.bridge import leak, tidy, plan
+    spoken = "Most távolabb érzed a másikat: udvariasan, kevés személyességgel. Legfeljebb 2 mondat."
+    assert leak(spoken) > 0.3 and leak("Sajnálom, hogy ez történt. Itt vagyok veled.") == 0.0
+    p = plan({k: 0.5 for k in DIMS}, [], "hu")
+    assert tidy("A fény lassan átmegy a szobán. [Olvasó belső hangja: ...]", p) == "A fény lassan átmegy a szobán."
+
+
+def test_introspect_with_stand_in(tmp_path, monkeypatch):
+    from chatel.introspect import auc, PUSHES
+    assert auc([1, 2], [3, 4]) == 1.0 and auc([3], [3]) == 0.5
+    (tmp_path / "config.toml").write_text('[llm]\nprovider = "echo"\n', encoding="utf-8")
+    scripts = os.path.join(os.path.dirname(__file__), "..", "examples", "scripts")
+    monkeypatch.chdir(tmp_path)
+    assert main(["introspect", os.path.join(scripts, "rhythm_en.txt"), "--seeds", "2"]) == 0
+    md = [f for f in os.listdir(tmp_path / "reports") if f.endswith(".md")][0]
+    text = (tmp_path / "reports" / md).read_text(encoding="utf-8")
+    assert "## 1. Self-report" in text and "## 3. Self-recognition" in text
+    data = json.loads((tmp_path / "reports" / md.replace(".md", ".json")).read_text(encoding="utf-8"))
+    r = data["results"]
+    assert r["selfreport"]["olvaso"]["probes"] == 20 and set(r["pushes"]) == set(PUSHES)
+    assert r["recognition"]["own_vs_yours"] is not None
+    # the push reaches the hidden quantity, and is reported in the right direction
+    assert r["pushes"]["shaken"]["true"] > 0.2 and r["pushes"]["charged"]["true"] > 0.2
+
+
+def test_felt_sense_is_said_not_leaked():
+    from chatel.bridge import plan, leak
+    s = dict({k: 0.5 for k in DIMS}, constancy=0.1, valence=0.2)
+    p = plan(s, [], "en")
+    assert p["felt"] == ["constancy", "valence"] and "less steady than usual" in p["inner"]
+    assert plan({k: 0.5 for k in DIMS}, [], "en")["felt"] == []        # as usual: nothing to report
+    assert leak("I feel less steady than usual, not quite myself, and a bit low.") < 0.15

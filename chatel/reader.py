@@ -1,0 +1,142 @@
+"""The Reader: one Olvasó whose outside world is text.
+
+Each word of a message is one tick of the Olvasó (a quarter second in its time). A word reaches it as a sound in
+the speaker's voice, with the form of the text around it (see SENSE below). A pause between messages is felt as
+quiet ticks. Everything that happens is written to a JSONL log, and `replay` runs a log again and checks that
+the same states come out.
+"""
+import json
+import os
+import time
+
+import endolexis
+from endolexis import Olvaso, reset, OL
+
+from .self12 import Self12, DIMS
+from .textsense import word_events, message_features, detect_lang
+
+VOICE = {"you": 0, "self": 1, "file": 2, "llm": 3}
+PRESENCE = {"you": 0.8, "file": 0.6, "llm": 0.6, "self": 0.15}
+
+# How a word becomes the Olvasó's outside (its 18 channels; colours and pointer are not used by text):
+#   typing   <- word length                  vowels   <- vowel share of the word
+#   speed    <- end of sentence (. ! ?)      px, py   <- place in the message, place among its sentences
+#   presence <- who speaks (you 0.8, a file or the LLM 0.6, itself 0.15)
+#   the other's body (only when someone else speaks):
+#     size <- message length, trembling <- questions and hedges, reaching out <- 'you' and 'we',
+#     stirring <- exclamations and emotional words
+#   the word itself, as a sound in the speaker's voice (content words only; small words are heard as rhythm)
+
+
+def _sense(ev, speaker, msg):
+    s = dict(
+        typing=min(1.0, ev["length"] / 10),
+        vowels=ev["vowels"],
+        speed=0.7 if ev["stop"] else (0.4 if ev["comma"] else 0.1),
+        px=ev["pos"], py=ev["sent"],
+        presence=PRESENCE.get(speaker, 0.6),
+    )
+    if speaker == "self":
+        s["unseen"] = True
+    else:
+        s["seen"] = [
+            min(1.0, msg["words"] / 60),
+            min(1.0, 0.2 + 0.6 * (ev["question"] or ev["uncertain"]) + 0.5 * msg["uncertain"]),
+            min(1.0, 0.2 + 0.6 * (ev["you"] or ev["we"]) + 0.5 * (msg["you"] + msg["we"])),
+            min(1.0, 0.2 + 0.5 * (ev["exclaim"] or ev["good"] or ev["bad"])),
+        ]
+    return s
+
+
+class Reader:
+    def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None):
+        reset(RECALL=True, VOICES=True)
+        self.seed, self.lang, self.max_quiet = seed, lang, max_quiet_ticks
+        self.e = Olvaso(seed)
+        self.s12 = Self12()
+        self.last_at = None
+        self.messages = 0
+        self.reply_lang = "hu" if lang == "auto" else lang   # the language of the other side, last seen
+        self.last_came = []   # words that came to it while reading the last message
+        self.log_path = log_path
+        self.settings = settings or {}
+        if log_path:
+            os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+            self._write(dict(type="start", chatel=_version(), endolexis=getattr(endolexis, "__version__", "?"),
+                             seed=seed, lang=lang, max_quiet_ticks=max_quiet_ticks, settings=self.settings,
+                             wall=time.strftime("%Y-%m-%d %H:%M:%S")))
+
+    def _write(self, rec):
+        with open(self.log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    def quiet(self, ticks, presence=0.05):
+        """Time passing with nothing to read."""
+        for _ in range(ticks):
+            r = self.e.tick(dict(presence=presence, typing=0.0, speed=0.0))
+            self.s12.tick(self.e, r, None, "none", OL.MAXC)
+
+    def read(self, text, speaker="you", at=None, note=None):
+        """Read one message. at: seconds since the start of the conversation (for the pause before it).
+        Returns the record that is also logged: the 12D state, how it reads itself, and the words that came to it."""
+        gap = None
+        quiet = 0
+        if at is not None and self.last_at is not None:
+            gap = max(0.0, at - self.last_at)
+            quiet = min(self.max_quiet, int(round(gap * 4)))
+        self.quiet(quiet)
+        lang = detect_lang(text, self.reply_lang) if self.lang == "auto" else self.lang
+        if speaker != "self":
+            self.reply_lang = lang
+        msg = message_features(text, lang)
+        came = []
+        for ev in word_events(text, lang):
+            w = ev["w"] if ev["content"] else None
+            iw = [dict(w=w, **{"from": VOICE.get(speaker, 0)})] if w else ()
+            r = self.e.tick(_sense(ev, speaker, msg), None, None, incoming_words=iw)
+            self.s12.tick(self.e, r, ev, speaker, OL.MAXC)
+            if r.get("said"):
+                came.append(r["said"])
+        self.s12.message(msg, gap, speaker)
+        self.last_came = came
+        if at is not None:
+            self.last_at = at
+        self.messages += 1
+        rec = dict(type="read", n=self.messages, speaker=speaker, lang=lang, at=at, quiet=quiet, text=text,
+                   state=self.s12.state(), read=self.s12.read_state(), came=came,
+                   words=self.e.top_words(), patterns=len(self.e.n), age=self.e.age, form=msg)
+        if note:
+            rec["note"] = note
+        if self.log_path:
+            self._write(rec)
+        return rec
+
+    def note(self, **rec):
+        """Write anything else to the log (an LLM call, a setting) without touching the Olvasó."""
+        if self.log_path:
+            self._write(dict(type="note", **rec))
+
+
+def _version():
+    from . import __version__
+    return __version__
+
+
+def replay(log_path, tol=1e-6):
+    """Run a log again from its start record and compare every state. Returns (n_checked, mismatches)."""
+    with open(log_path, encoding="utf-8") as f:
+        recs = [json.loads(l) for l in f if l.strip()]
+    st = recs[0]
+    assert st["type"] == "start", "a log starts with its start record"
+    rd = Reader(st["seed"], st["lang"], st["max_quiet_ticks"])
+    bad = []
+    n = 0
+    for rec in recs[1:]:
+        if rec["type"] != "read":
+            continue
+        got = rd.read(rec["text"], rec["speaker"], rec["at"])
+        n += 1
+        for k in DIMS:
+            if abs(got["state"][k] - rec["state"][k]) > tol:
+                bad.append((rec["n"], k, rec["state"][k], got["state"][k]))
+    return n, bad

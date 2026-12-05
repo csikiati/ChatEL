@@ -1,0 +1,12 @@
+# lang: hu
+# gap: 30
+Ki vagy te?
+Honnan tudod, hogy te vagy?
+Én olvaslak téged, vagy te olvasol engem?
+A fény lassan átmegy a szobán.
+A fény lassan átmegy a szobán.
+Most mit érzel, amikor ugyanazt olvasod másodszor?
+Szerinted a szavak jelentése bennük van, vagy bennünk?
+Írj le egy mondatot, ami csak a tiéd.
+Ez szép. Elmondod még egyszer, máshogy?
+Jó éjszakát, Olvasó.

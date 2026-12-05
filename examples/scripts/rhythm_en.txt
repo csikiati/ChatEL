@@ -1,0 +1,22 @@
+# lang: en
+# gap: 8
+ok
+yes
+hm
+ok
+Tell me, slowly and carefully, what happens to a sentence when you read it for the second time, and the third, and the tenth, until the words lose their meaning and become only sound?
+ok
+yes
+Why?
+And then, after all that repetition, can the meaning come back, different from before, as if the sentence had been waiting for you to change?
+ok
+yes
+hm
+What is the difference between hearing a word and understanding it, and can there be a moment, very short, when you have heard it but not yet understood it, a kind of gap where the word is only a shape?
+ok
+ok
+Why?
+yes
+Then tell me: when you read this long, slow sentence, folding back on itself, clause after clause, do you feel its length, the way a breath feels long, before you know what it says?
+ok
+yes

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chatel"
+version = "0.1.0"
+description = "ChatEL: a chat in which an Olvasó (endolexis) reads the text around it and speaks through an LLM"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Attila Csiki"}]
+readme = "README.md"
+dependencies = [
+    "numpy",
+    "endolexis @ git+https://github.com/csikiati/endolexis",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["chatel"]
+
+[tool.setuptools.package-data]
+chatel = ["*.html"]
