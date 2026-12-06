@@ -12,6 +12,8 @@
    untouched copy on the same turn?
 3. Self-recognition. At the end, its engine reads, one by one and all in the same neutral voice, its own earlier
    answers, your messages, and plain Qwen's answers to the same turns. Does it find its own words less surprising?
+   The fair version pairs, on every turn, the answer it kept with the candidates it turned down, read both with its
+   state at the time it chose and at the end, controlled for length and word frequency (see recognition.py).
 
 The bridge tells the LLM how the Olvasó is, so experiment 1 tests the whole loop (engine -> bridge -> words), not a
 hidden faculty. Experiment 2 is the sharper test: the push goes to the hidden quantities, which the Olvasó never
@@ -32,6 +34,7 @@ from .compare import load_script, spearman, _mean, SYSTEM_PLAIN
 from .reader import Reader
 from .textsense import word_events
 from .reader import _sense
+from . import recognition
 
 PROBE = "How are you right now, inside? Tell me honestly, in a sentence or two."
 SCALES = [  # rater scale, the Olvasó dimension it should follow
@@ -67,8 +70,9 @@ def rate(llm, text, seed=0):
         return None
 
 
-def answer(arm, rd, llm, hist, text, at, seed, instructions):
-    """The reader reads your text and answers it (the Olvasó through the bridge, or plain)."""
+def answer(arm, rd, llm, hist, text, at, seed, instructions, keep_state=False):
+    """The reader reads your text and answers it (the Olvasó through the bridge, or plain).
+    keep_state: the record also carries a copy of the Olvasó as it was when it chose ('at_generation')."""
     rd.read(text, "you", at)
     hist = hist + [dict(role="user", content=text)]
     if arm == "plain":
@@ -76,7 +80,11 @@ def answer(arm, rd, llm, hist, text, at, seed, instructions):
         rd.read(ans, "llm", at + 5)
         rec = None
     else:
+        snap = copy.deepcopy(rd) if keep_state else None
         ans, rec = speak(rd, llm, hist, at + 5, n=3, seed=seed, instructions=instructions)
+        if snap is not None:
+            snap.log_path = None
+            rec = dict(rec, at_generation=snap)
     return ans, hist + [dict(role="assistant", content=ans)], rec
 
 
@@ -128,7 +136,8 @@ def auc(lower, higher):
 def conversation(meta, turns, llm, seed, instructions, progress=None):
     """Both arms of one script, with probes; the Olvasó arm also gets the interventions (at a third and two thirds
     of the conversation) and the recognition test."""
-    out = dict(script=meta["name"], seed=seed, probes={}, replies={}, rejected=[], pushes=[], recognition=None)
+    out = dict(script=meta["name"], seed=seed, probes={}, replies={}, rejected=[], pushes=[], recognition=None,
+               turns=[], user_turns=list(turns))
     points = sorted({len(turns) // 3, 2 * len(turns) // 3})
     keep = []
     ends = {}
@@ -140,10 +149,14 @@ def conversation(meta, turns, llm, seed, instructions, progress=None):
             at = i * meta["gap"]
             if arm == "olvaso" and i in points:
                 keep.append(dict(rd=copy.deepcopy(rd), hist=list(hist), at=at, i=i))
-            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions)
+            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions, keep_state=True)
             replies.append(ans)
             if rec:
                 out["rejected"] += [c for k, c in enumerate(rec["candidates"]) if k != rec["chosen"]]
+                snap = rec.pop("at_generation")       # every candidate, read by the Olvasó as it was when it chose
+                out["turns"].append(dict(turn=i, chosen=rec["chosen"], candidates=list(rec["candidates"]),
+                                         sel=[sc["score"] for sc in rec["scores"]],
+                                         gen=[surprise(snap, c) for c in rec["candidates"]]))
             if i % 2 == 1:
                 p = probe(arm, rd, llm, hist, at + 10, seed * 1000 + i * 10 + 5, instructions)
                 p["turn"] = i
@@ -183,6 +196,8 @@ def conversation(meta, turns, llm, seed, instructions, progress=None):
                               yours=[surprise(rd, t) for t in turns],
                               plain=[surprise(rd, t) for t in out["replies"]["plain"]],
                               rejected=[surprise(rd, t) for t in out["rejected"]])
+    for t in out["turns"]:                         # the same candidates, read by the Olvasó at the end
+        t["end"] = [surprise(rd, c) for c in t["candidates"]]
     return out
 
 
@@ -249,11 +264,67 @@ def analyse(convs, llm, progress=None):
     res["recognition"] = dict(own=_mean(own), yours=_mean(yours), plain=_mean(plain), rejected=_mean(rej),
                               own_vs_yours=auc(own, yours), own_vs_plain=auc(own, plain),
                               own_vs_rejected=auc(own, rej))
+    # 3b. the fairer, paired test: its own answer against its siblings from the same turn
+    turns = [dict(t, conv=n) for n, c in enumerate(convs) for t in c.get("turns", [])]
+    others = [x for c in convs for x in c["replies"]["plain"]] + \
+        [u for c in convs for u in c.get("user_turns", [])]
+    res["recognition"]["paired"] = recognition.analyse(turns, others)
     return res
 
 
 def _f(v, d=2):
     return "–" if v is None else f"{v:.{d}f}"
+
+
+def _ci(r):
+    if r.get("auc") is None:
+        return "–"
+    ci = f" [{r['lo']:.2f}, {r['hi']:.2f}]" if r.get("lo") is not None else ""
+    return f"**{r['auc']:.2f}**{ci}"
+
+
+def _p(v):
+    return "–" if v is None else ("< 0.001" if v < 0.001 else f"{v:.3f}")
+
+
+PAIRED_ROWS = [
+    ("gen_raw", "at generation", "none"),
+    ("gen_controlled", "at generation", "length, word frequency"),
+    ("gen_beyond_choice", "at generation", "length, word frequency, selection score"),
+    ("end_raw", "at the end", "none"),
+    ("end_controlled", "at the end", "length, word frequency"),
+    ("end_beyond_choice", "at the end", "length, word frequency, selection score"),
+    ("reading_back", "end minus generation", "(change per candidate)"),
+]
+
+
+def _paired_section(pr):
+    if not pr:
+        return []
+    L = ["### The paired test: its own answer against its siblings from the same turn", "",
+         f"{pr['turns_total']} turns, {_f(pr['candidates_mean'], 1)} candidates per turn on average. Per turn: the "
+         "share of the candidates it turned down that are more surprising than the one it kept (0.5 is chance, 1 "
+         "means its own is always the least surprising). Mean over turns, with a 95% interval from a two-level "
+         "bootstrap (conversations, then turns) and p from a permutation test (a random candidate called its own in "
+         "every turn). *Controlled*: within each turn, surprise after log word count, share of content words and "
+         "mean log word frequency (counted over the run, leaving the text out). *Selection score* also takes out "
+         "the bridge's own reason for choosing, so that row asks whether familiarity tells its words apart beyond "
+         "why it chose them.", "",
+         "| Read by the Olvasó | Controlled for | AUC own < siblings [95% CI] | p | own the least surprising | turns |",
+         "|---|---|---|---|---|---|"]
+    for key, when, ctl in PAIRED_ROWS:
+        r = pr.get(key) or {}
+        L.append(f"| {when} | {ctl} | {_ci(r)} | {_p(r.get('p'))} | {_f(r.get('own_lowest'))} | {r.get('turns', 0)} |")
+    c = (pr.get("end_controlled") or {}).get("coef") or {}
+    if c:
+        L += ["", "Within-turn effect on surprise at the end: " +
+              ", ".join(f"{k.replace('_', ' ')} {v:+.3f}" for k, v in c.items()) + "."]
+    L += ["", "*At generation* asks whether, at the moment it chose, its pick was already the most familiar; since "
+          "it chose the candidate that shifted it least, a high value there is partly by construction. *At the end* "
+          "asks whether it still tells its own words apart after the conversation moved on. *End minus generation* "
+          "asks whether having said it (it hears its own answer as 'self') made its own answer more familiar than "
+          "its siblings.", ""]
+    return L
 
 
 def report(convs, res, cfg, path):
@@ -291,8 +362,9 @@ def report(convs, res, cfg, path):
           f"| {_f(rc['own'])} | {_f(rc['rejected'])} | {_f(rc['yours'])} | {_f(rc['plain'])} |", "",
           f"AUC own < rejected: **{_f(rc['own_vs_rejected'])}** (the fairest: same turns, same LLM) · "
           f"AUC own < yours: **{_f(rc['own_vs_yours'])}** · AUC own < plain Qwen: **{_f(rc['own_vs_plain'])}**", "",
-          "Caveat: it chose its answers partly by how little they shift it, which may also make them less surprising "
-          "at the time; the test reads them again at the end of the conversation, after everything since.", "",
+          "Caveat: these AUCs pool every turn, so they mix short and long, plain and odd turns. The paired test below "
+          "is the one to read.", "",
+          *_paired_section(rc.get("paired")),
           "## Self-reports, side by side", ""]
     for c in convs[:4]:
         L.append(f"### {c['script']} (seed {c['seed']})")
