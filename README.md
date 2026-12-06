@@ -1,5 +1,7 @@
 # ChatEL
 
+[![tests](https://github.com/csikiati/chatel/actions/workflows/tests.yml/badge.svg)](https://github.com/csikiati/chatel/actions/workflows/tests.yml)
+
 A chat in which an **Olvasó** (the reader of [endolexis](https://github.com/csikiati/endolexis)) is the self in the
 middle, the outside world is text, and an LLM will be its mouth.
 
@@ -29,6 +31,9 @@ first (for that window only), or skip activating and use `.venv\Scripts\python -
 
 Python 3.11 or newer. This installs endolexis from GitHub and numpy. Nothing else is needed: the LLM is reached
 over Ollama's HTTP API with the standard library.
+
+The tests need no Ollama: they use the `echo` stand-in LLM. GitHub Actions runs them on every push and pull
+request (Python 3.11 to 3.13).
 
 ## Use
 
