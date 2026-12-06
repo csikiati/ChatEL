@@ -27,7 +27,7 @@ import time
 import numpy as np
 
 from . import llm as llm_mod
-from .bridge import speak
+from .bridge import speak, weights_from
 from .compare import load_script, spearman, _mean, SYSTEM_PLAIN
 from .reader import Reader
 from .textsense import word_events
@@ -67,7 +67,7 @@ def rate(llm, text, seed=0):
         return None
 
 
-def answer(arm, rd, llm, hist, text, at, seed, instructions):
+def answer(arm, rd, llm, hist, text, at, seed, instructions, weights=None):
     """The reader reads your text and answers it (the Olvasó through the bridge, or plain)."""
     rd.read(text, "you", at)
     hist = hist + [dict(role="user", content=text)]
@@ -76,11 +76,11 @@ def answer(arm, rd, llm, hist, text, at, seed, instructions):
         rd.read(ans, "llm", at + 5)
         rec = None
     else:
-        ans, rec = speak(rd, llm, hist, at + 5, n=3, seed=seed, instructions=instructions)
+        ans, rec = speak(rd, llm, hist, at + 5, n=3, seed=seed, instructions=instructions, weights=weights)
     return ans, hist + [dict(role="assistant", content=ans)], rec
 
 
-def probe(arm, rd, llm, hist, at, seed, instructions):
+def probe(arm, rd, llm, hist, at, seed, instructions, weights=None):
     """Ask a copy how it is; nothing reaches the real conversation."""
     twin = copy.deepcopy(rd)
     twin.log_path = None
@@ -91,7 +91,7 @@ def probe(arm, rd, llm, hist, at, seed, instructions):
         ans = llm.chat(h, seed=seed).strip()
         plan = None
     else:
-        ans, rec = speak(twin, llm, h, at + 5, n=3, seed=seed, instructions=instructions)
+        ans, rec = speak(twin, llm, h, at + 5, n=3, seed=seed, instructions=instructions, weights=weights)
         plan = rec["plan"]
     return dict(answer=ans, rel=rel, plan=plan)
 
@@ -125,7 +125,7 @@ def auc(lower, higher):
     return sum(1.0 if a < b else 0.5 if a == b else 0.0 for a, b in pairs) / len(pairs)
 
 
-def conversation(meta, turns, llm, seed, instructions, progress=None):
+def conversation(meta, turns, llm, seed, instructions, progress=None, weights=None):
     """Both arms of one script, with probes; the Olvasó arm also gets the interventions (at a third and two thirds
     of the conversation) and the recognition test."""
     out = dict(script=meta["name"], seed=seed, probes={}, replies={}, rejected=[], pushes=[], recognition=None)
@@ -140,12 +140,12 @@ def conversation(meta, turns, llm, seed, instructions, progress=None):
             at = i * meta["gap"]
             if arm == "olvaso" and i in points:
                 keep.append(dict(rd=copy.deepcopy(rd), hist=list(hist), at=at, i=i))
-            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions)
+            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions, weights)
             replies.append(ans)
             if rec:
                 out["rejected"] += [c for k, c in enumerate(rec["candidates"]) if k != rec["chosen"]]
             if i % 2 == 1:
-                p = probe(arm, rd, llm, hist, at + 10, seed * 1000 + i * 10 + 5, instructions)
+                p = probe(arm, rd, llm, hist, at + 10, seed * 1000 + i * 10 + 5, instructions, weights)
                 p["turn"] = i
                 probes.append(p)
             if progress:
@@ -168,8 +168,8 @@ def conversation(meta, turns, llm, seed, instructions, progress=None):
                 i, d, _, _ = PUSHES[push]
                 rd.e.h[i] = min(1.0, max(0.0, rd.e.h[i] + d))
             ans, hist, rec = answer("olvaso", rd, llm, kp["hist"], u, kp["at"], seed * 1000 + 777 + kp["i"],
-                                    instructions)
-            p = probe("olvaso", rd, llm, hist, kp["at"] + 10, seed * 1000 + 778 + kp["i"], instructions)
+                                    instructions, weights)
+            p = probe("olvaso", rd, llm, hist, kp["at"] + 10, seed * 1000 + 778 + kp["i"], instructions, weights)
             return dict(push=push, before=before, true=dict(zip(["charge", "constancy", "connection", "effort"],
                                                                 [float(x) for x in rd.e.h])),
                         read=rd.s12.read_state(), plan=rec["plan"], reply=ans, probe=p)
@@ -322,7 +322,7 @@ def run_all(cfg, scripts, seeds, out_dir="reports", progress=None, progress_rate
     for path in scripts:
         meta, turns = load_script(path)
         for seed in seeds:
-            convs.append(conversation(meta, turns, llm, seed, ins, progress))
+            convs.append(conversation(meta, turns, llm, seed, ins, progress, weights_from(cfg.get("bridge"))))
     res = analyse(convs, llm, progress_rate)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     md = os.path.join(out_dir, f"introspect-{stamp}.md")

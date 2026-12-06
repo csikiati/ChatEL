@@ -10,7 +10,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import llm
-from .bridge import speak
+from .bridge import speak, weights_from
 from .reader import Reader
 from .self12 import DIMS, HU
 
@@ -56,7 +56,8 @@ class Session:
             else:
                 ans, self.why = speak(rd, self.llm, self.hist, at, n=self.n,
                                       seed=self.cfg["olvaso"]["seed"] * 1000 + self.turn * 10,
-                                      instructions=self.cfg.get("bridge", {}).get("instructions", "en"))
+                                      instructions=self.cfg.get("bridge", {}).get("instructions", "en"),
+                                      weights=weights_from(self.cfg.get("bridge")))
         except Exception as ex:
             self.hist.pop()
             self.messages.append(dict(who="error", text=str(ex)))
