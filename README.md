@@ -44,7 +44,6 @@ python -m chatel read examples\vers.txt --times 3   # it reads a text file three
 python -m chatel chat                           # the Olvasó speaks; /state, /why (its last choice), /quit
 python -m chatel chat --plain                   # baseline: plain Qwen, the Olvasó only listens
 python -m chatel compare                        # step 4: plain against Olvasó on examples\scripts, writes reports\
-python -m chatel learn                          # fit the bridge's candidate weights from runs\ and reports\
 python -m chatel replay runs\<log>.jsonl        # the same run again: are the states the same?
 ```
 
@@ -108,8 +107,7 @@ and *Új beszélgetés* for a new Olvasó and a new log. `--port` and `--no-brow
 - **Dialogic.** The LLM offers 3 candidates (`[bridge] candidates`). The Olvasó reads each in a copy of itself, as its
   own words, and scores it: 0.4 × the form it wanted (length, a question if it meant to ask), 0.3 × how little it
   shifts who it is, 0.3 × how good it feels afterwards, minus what it repeats of its last three answers (shared word
-  pairs). The three weights are `[bridge] weight_form`, `weight_shift`, `weight_distress` in config.toml (0.4, 0.3,
-  0.3 by default), and `python -m chatel learn` can fit them from the logs (below). Identical candidates are asked for again, a little hotter. The best one is said, and the Olvasó reads it
+  pairs). Identical candidates are asked for again, a little hotter. The best one is said, and the Olvasó reads it
   back for real: its own words become its outside (the loop of note 2).
 
 Small models drift back into a stock assistant ("As an AI… how can I assist you?"), so the mouth is kept to its
@@ -139,18 +137,6 @@ emotional arc (hu), a rhythm probe that alternates "ok" with long questions (en)
 | variety of voice | how often the set of rules changes from turn to turn |
 
 About 10 turns per conversation make the correlations noisy: use `--seeds 3` and trust what holds across scripts.
-
-## Learning the bridge weights from the logs
-
-`python -m chatel learn [--dry-run]` reads every chat in `runs/*.jsonl` (each logged turn keeps all candidates and
-the parts of their scores) and the compare reports in `reports/compare-*.json`, and chooses again offline with other
-weights, without calling the LLM. A choice is good by the comparison measures, made per candidate: its words follow
-its state, its length meets yours, it asks back when you asked, and it does not repeat itself, sound like a stock
-assistant, or speak its instructions. A measure on which the Olvasó did worse than plain in the compare reports
-counts double. The weights are searched on a grid (step 0.05, summing to 1); ties keep the current weights. With two or
-more conversations the result is checked on held-out conversations (leave one out), and only weights that do better
-there are written to config.toml under `[bridge]`. Every run writes `reports/learn-<time>.md`; `--dry-run` changes
-nothing in the config. Each speak record in the log now also keeps the weights it was chosen with.
 
 ## The bridge: relative to itself
 
