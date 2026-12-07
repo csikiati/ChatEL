@@ -205,6 +205,16 @@ def test_introspect_with_stand_in(tmp_path, monkeypatch):
     r = data["results"]
     assert r["selfreport"]["olvaso"]["probes"] == 20 and set(r["pushes"]) == set(PUSHES)
     assert r["recognition"]["own_vs_yours"] is not None
+    pr = r["recognition"]["paired"]
+    assert pr["turns_total"] == len(data["conversations"][0]["turns"]) * 2 > 0
+    for key in ("gen_raw", "gen_controlled", "gen_beyond_choice", "end_raw", "end_controlled", "end_beyond_choice",
+                "reading_back"):
+        row = pr[key]
+        assert row["turns"] > 0 and 0 <= row["auc"] <= 1 and row["lo"] <= row["auc"] <= row["hi"]
+        assert 0 < row["p"] <= 1
+    t = data["conversations"][0]["turns"][0]
+    assert len(t["gen"]) == len(t["end"]) == len(t["candidates"]) == len(t["sel"])
+    assert "### The paired test" in text
     # the push reaches the hidden quantity, and is reported in the right direction
     assert r["pushes"]["shaken"]["true"] > 0.2 and r["pushes"]["charged"]["true"] > 0.2
 
@@ -216,3 +226,39 @@ def test_felt_sense_is_said_not_leaked():
     assert p["felt"] == ["constancy", "valence"] and "less steady than usual" in p["inner"]
     assert plan({k: 0.5 for k in DIMS}, [], "en")["felt"] == []        # as usual: nothing to report
     assert leak("I feel less steady than usual, not quite myself, and a bit low.") < 0.15
+
+
+def test_paired_recognition_measure():
+    from chatel import recognition as R
+    assert R.within_auc([1.0, 2.0, 3.0], 0) == 1.0 and R.within_auc([2.0, 1.0, 2.0], 0) == 0.25
+    assert R.within_auc([None, 1.0], 0) is None and R.within_auc([1.0, None], 0) is None
+
+    # own answer always the least surprising: AUC 1, a tight interval above chance, a small p
+    turns = [dict(conv=k // 10, chosen=k % 3, candidates=["a", "b", "c"]) for k in range(60)]
+    vals = [[0.0 if j == t["chosen"] else 1.0 + j for j in range(3)] for t in turns]
+    r = R.paired(turns, vals)
+    assert r["auc"] == 1.0 and r["lo"] > 0.9 and r["p"] < 0.01 and r["turns"] == 60
+
+    # no signal: the chosen one is not special, so the interval covers chance
+    rng = __import__("random").Random(3)
+    vals = [[rng.random() for _ in range(3)] for _ in turns]
+    r = R.paired(turns, vals)
+    assert r["lo"] < 0.5 < r["hi"] and r["p"] > 0.05
+
+    # surprise that only follows length: raw, the shorter own answer looks familiar; controlled, it is chance
+    pool = ["Yes.", "I hear you.", "Yes, I hear you now.", "The rain is soft on the window tonight.",
+            "Maybe. I do not know yet, but I am listening to you.", "Slowly, slowly.",
+            "Yes, I hear you now, and it stays with me for a long while yet.", "What do you mean by that, really?"]
+    turns = []
+    for k in range(30):
+        texts = sorted(rng.sample(pool, 3), key=lambda c: R.covariates(c)[0])   # its own is the shortest
+        turns.append(dict(conv=k // 5, chosen=0, candidates=texts, sel=[0.5, 0.4, 0.3],
+                          gen=[0.5 * R.covariates(c)[0] for c in texts], end=[0.5 * R.covariates(c)[0] for c in texts]))
+    out = R.analyse(turns)
+    assert out["gen_raw"]["auc"] > 0.9 and out["gen_raw"]["p"] < 0.01
+    assert abs(out["gen_controlled"]["auc"] - 0.5) < 1e-9 and abs(out["end_controlled"]["coef"]["log_words"] - 0.5) < 1e-6
+    assert out["reading_back"]["auc"] == 0.5
+
+    # word frequency leaves the text itself out
+    freq, total = R.word_counts(["rare word", "common common common"])
+    assert R.covariates("rare word", freq, total)[2] < R.covariates("common common common", freq, total)[2]

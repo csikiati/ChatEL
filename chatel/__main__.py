@@ -220,6 +220,12 @@ def cmd_introspect(cfg, a):
               f"(untouched {f(r['rule_fired_control'])}), self-report moved {f(r['probe'])}")
     print(f"3. own words less surprising: than its rejected candidates AUC {f(rc['own_vs_rejected'])}, "
           f"than yours {f(rc['own_vs_yours'])}, than plain Qwen's {f(rc['own_vs_plain'])}")
+    pr = rc.get("paired") or {}
+    for key, label in (("gen_controlled", "at generation"), ("end_controlled", "at the end")):
+        r = pr.get(key) or {}
+        ci = f" [{r['lo']:.2f}, {r['hi']:.2f}]" if r.get("lo") is not None else ""
+        print(f"   paired, same turn, controlled for length and word frequency, {label}: AUC {f(r.get('auc'))}{ci}, "
+              f"p {f(r.get('p'))}, {r.get('turns', 0)} turns")
     print(f"\nreport: {os.path.abspath(md)}")
     return 0
 

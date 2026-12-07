@@ -162,8 +162,15 @@ writes `reports/introspect-<time>.md` and `.json`:
 3. **Self-recognition.** At the end, its engine reads its own earlier answers, your messages and plain Qwen's
    answers to the same turns, all in one neutral voice. Are its own words less surprising to it (AUC, 0.5 = chance)?
 
-Its own answers are also compared with the candidates it rejected on the same turns: same turns, same LLM, the
-fairest test of whether it recognises itself. Pushes happen at a third and at two thirds of each conversation;
+The fair version is **paired within each turn** (`chatel/recognition.py`): the answer it kept is compared only with
+the candidates it turned down on that same turn (same moment, same question, same LLM), and the result is the mean
+over turns of the share of siblings more surprising than its own (0.5 = chance). Every candidate is read twice: by
+a copy of the Olvasó as it was when it chose (*at generation*) and by a copy at the end of the conversation (*at the
+end*). Within each turn, surprise is corrected for log word count, share of content words and mean log word
+frequency (counted over the run, leaving the text out); a further row also takes out the bridge's selection score,
+because it chose the candidate that shifted it least, which can make "familiar" partly true by construction. Each
+row has a 95% interval (two-level bootstrap: conversations, then turns) and a permutation p (a random candidate
+called its own in every turn). The pooled AUCs are still reported for comparison with earlier runs. Pushes happen at a third and at two thirds of each conversation;
 the scripts have 20 turns.
 
 **Felt sense.** Besides the style rules, the inner voice carries one line of content: for the (at most two)
