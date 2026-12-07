@@ -7,6 +7,7 @@
   python -m chatel web                   the web chat, with the Olvasó's live state (http://localhost:8765)
   python -m chatel compare [SCRIPTS]     step 4: plain LLM against the Olvasó on the same scripted turns
   python -m chatel introspect            does it show self-aware behaviour? three experiments
+  python -m chatel learn [--dry-run]     fit the bridge's candidate weights from runs/ and compare reports
   python -m chatel replay LOG            run a log again and check that the same states come out
 """
 import argparse
@@ -100,7 +101,7 @@ def _why(rec, lang):
 
 
 def cmd_chat(cfg, a):
-    from .bridge import speak
+    from .bridge import speak, weights_from
     o = cfg["olvaso"]
     lang = "hu" if o["language"] == "auto" else o["language"]
     m = llm.make(cfg["llm"])
@@ -145,7 +146,8 @@ def cmd_chat(cfg, a):
                 rec = rd.read(ans, "llm", at)
             else:
                 ans, last = speak(rd, m, hist, at, n=n, seed=o["seed"] * 1000 + turn * 10,
-                                  instructions=cfg.get("bridge", {}).get("instructions", "en"))
+                                  instructions=cfg.get("bridge", {}).get("instructions", "en"),
+                                  weights=weights_from(cfg.get("bridge")))
                 rec = None
         except (llm.LLMError, RuntimeError) as ex:
             print("  (LLM:", ex, ")")
@@ -224,6 +226,26 @@ def cmd_introspect(cfg, a):
     return 0
 
 
+def cmd_learn(cfg, a):
+    from .learn import run, MEASURES
+    path = a.config or "config.toml"
+    res = run(cfg, path, a.logs, a.reports, a.out, a.dry_run, a.step)
+    f = lambda v: "–" if v is None else f"{v:.3f}"
+    print(f"{res['logs']} logs, {res['reports']} compare reports: {res['turns']} turns with a choice "
+          f"in {res['conversations']} conversations")
+    print("emphasis: " + ", ".join(f"{m} {res['emphasis'][m]:g}" for m in MEASURES))
+    c, w = res["current"], res.get("fitted", res["weights"])
+    print(f"current  form {c['form']:g}  shift {c['shift']:g}  distress {c['distress']:g}")
+    print(f"fitted   form {w['form']:g}  shift {w['shift']:g}  distress {w['distress']:g}")
+    if "learned" in res:
+        print(f"quality of the chosen candidate: as logged {f(res['as_logged'])}, current {f(res['at_current'])}, "
+              f"learned {f(res['learned'])}, best possible {f(res['best_possible'])}; "
+              f"held-out gain {f(res.get('held_out_gain'))}")
+    print(("written to " + os.path.abspath(path)) if res["write"] else "config not changed", f"({res['why']})")
+    print(f"report: {os.path.abspath(res['report'])}")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="python -m chatel", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -249,6 +271,12 @@ def main(argv=None):
     w = sub.add_parser("web")
     w.add_argument("--port", type=int, default=8765)
     w.add_argument("--no-browser", action="store_true")
+    lp = sub.add_parser("learn")
+    lp.add_argument("--logs", help="glob of JSONL logs (default: <log folder>/*.jsonl)")
+    lp.add_argument("--reports", help="glob of compare reports (default: <out>/compare-*.json)")
+    lp.add_argument("--out", default="reports")
+    lp.add_argument("--step", type=float, default=0.05, help="grid step for the weights")
+    lp.add_argument("--dry-run", action="store_true", help="fit and report, but do not change config.toml")
     rp = sub.add_parser("replay")
     rp.add_argument("log")
     a = p.parse_args(argv)
@@ -259,6 +287,8 @@ def main(argv=None):
         return cmd_introspect(cfg, a)
     if a.cmd == "compare":
         return cmd_compare(cfg, a)
+    if a.cmd == "learn":
+        return cmd_learn(cfg, a)
     if a.cmd == "web":
         from .web import serve
         return serve(cfg, a.port, not a.no_browser)

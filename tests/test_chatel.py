@@ -216,3 +216,103 @@ def test_felt_sense_is_said_not_leaked():
     assert p["felt"] == ["constancy", "valence"] and "less steady than usual" in p["inner"]
     assert plan({k: 0.5 for k in DIMS}, [], "en")["felt"] == []        # as usual: nothing to report
     assert leak("I feel less steady than usual, not quite myself, and a bit low.") < 0.15
+
+
+# ---------- learning the bridge weights from logs
+
+def _synthetic_log(path, turns=6, stock_first=True):
+    """A chat log in the shape speak() writes: in every turn a stock-assistant candidate that looks well formed but
+    disturbs the Olvasó, and a quieter one of its own."""
+    rel = {d: 0.5 for d in DIMS}
+    recs = [dict(type="start", seed=1, lang="en", max_quiet_ticks=240, settings={})]
+    for i in range(turns):
+        recs.append(dict(type="read", n=2 * i + 1, speaker="you", lang="en", at=i * 20.0,
+                         text=f"How does the evening feel to you, turn {i}?"))
+        stock = "As an AI language model, I can assist you with that question."
+        own = f"The evening feels slow to me, and I wonder how it feels to you {i}?"
+        cands = [stock, own] if stock_first else [own, stock]
+        sc = [dict(form=0.9, shift=0.01, distress=0.9, repeat=0.0, leak=0.0),
+              dict(form=0.5, shift=0.01, distress=0.5, repeat=0.0, leak=0.0)]
+        sc = sc if stock_first else sc[::-1]
+        recs.append(dict(type="note", kind="speak", rel=rel, plan=dict(lang="en", intent="speak", rules=[]),
+                         candidates=cands, scores=sc, chosen=0 if stock_first else 1))
+    with open(path, "w", encoding="utf-8") as f:
+        for r in recs:
+            f.write(json.dumps(r) + "\n")
+
+
+def test_bridge_weights_come_from_config(tmp_path):
+    from chatel import config
+    from chatel.bridge import weights_from, WEIGHTS, combine
+    assert weights_from(None) == WEIGHTS == dict(form=0.4, shift=0.3, distress=0.3)
+    assert weights_from(config.DEFAULT["bridge"]) == WEIGHTS
+    p = tmp_path / "c.toml"
+    p.write_text("[bridge]\nweight_distress = 0.6\n", encoding="utf-8")
+    w = weights_from(config.load(str(p))["bridge"])
+    assert w == dict(form=0.4, shift=0.3, distress=0.6)
+    # the score with the defaults is the one the bridge always used
+    assert abs(combine(0.5, 0.1, 0.2, 0.0, 0.0) - (0.4 * 0.5 + 0.3 * 0.6 + 0.3 * 0.8)) < 1e-12
+
+
+def test_choose_uses_the_weights():
+    from chatel.bridge import plan, choose
+    rd = Reader(seed=2)
+    rd.read("Hello there, how are you this evening?", "you", 0.0)
+    p = plan(rd.s12.relative(), lang="en")
+    cands = ["Fine.", "The evening is long and quiet, and I am listening to it with you, slowly."]
+    _, a = choose(rd, cands, p, 5.0, weights=dict(form=1.0, shift=0.0, distress=0.0))
+    _, b = choose(rd, cands, p, 5.0, weights=dict(form=0.0, shift=0.0, distress=1.0))
+    assert [s["form"] for s in a] == [s["form"] for s in b]          # same parts
+    assert all(abs(s["score"] - (s["form"] - 0.3 * s["repeat"] - s["leak"])) < 1e-3 for s in a)
+    assert all(abs(s["score"] - ((1 - min(1, s["distress"])) - 0.3 * s["repeat"] - s["leak"])) < 1e-3 for s in b)
+
+
+def test_learn_from_synthetic_logs(tmp_path, monkeypatch):
+    from chatel.learn import load_turns, learn, emphasis, pick
+    (tmp_path / "runs").mkdir()
+    _synthetic_log(tmp_path / "runs" / "a-chat.jsonl", stock_first=True)
+    _synthetic_log(tmp_path / "runs" / "b-chat.jsonl", stock_first=False)
+    (tmp_path / "runs" / "c-read.jsonl").write_text('{"type": "start"}\n{"type": "read", "speaker": "file"}\n')
+    turns = load_turns(sorted(str(p) for p in (tmp_path / "runs").glob("*.jsonl")))
+    assert len(turns) == 12 and turns[0]["user"].startswith("How does")
+    # with the default weights the stock answer wins: 0.4*0.9+0.3*0.96+0.3*0.1 > 0.4*0.5+0.3*0.96+0.3*0.5
+    stock_i = [0 if t["candidates"][0].startswith("As an AI") else 1 for t in turns]
+    assert all(pick(t, dict(form=0.4, shift=0.3, distress=0.3)) == s for t, s in zip(turns, stock_i))
+    res = learn(turns, emphasis([]))
+    assert res["write"] and res["weights"]["distress"] > 0.3 and res["held_out_gain"] > 0
+    assert all(pick(t, res["weights"]) != s for t, s in zip(turns, stock_i))
+    assert abs(sum(res["weights"].values()) - 1) < 1e-9
+
+    # the command: writes the weights into config.toml under [bridge], keeps the rest, and the bridge reads them
+    (tmp_path / "config.toml").write_text('[llm]\nprovider = "echo"\n\n[bridge]\ncandidates = 2\n\n[log]\nfolder = "runs"\n',
+                                          encoding="utf-8")
+    (tmp_path / "reports").mkdir()
+    (tmp_path / "reports" / "compare-x.json").write_text(json.dumps(dict(pooled=dict(
+        plain=dict(stock=0.1, state_follows=0.0), olvaso=dict(stock=0.3, state_follows=0.2)))))
+    monkeypatch.chdir(tmp_path)
+    assert main(["learn", "--dry-run"]) == 0
+    assert "weight_" not in (tmp_path / "config.toml").read_text(encoding="utf-8")
+    assert main(["learn"]) == 0
+    from chatel import config
+    from chatel.bridge import weights_from
+    cfg = config.load("config.toml")
+    assert cfg["bridge"]["candidates"] == 2 and cfg["llm"]["provider"] == "echo" and cfg["log"]["folder"] == "runs"
+    assert weights_from(cfg["bridge"]) == res["weights"]
+    md = [p for p in (tmp_path / "reports").glob("learn-*.md")]
+    text = md[0].read_text(encoding="utf-8")
+    assert "stock 2" in text and "state 1" in text and "Written to config: yes" in text
+    assert main(["learn"]) == 0                       # learned again: already there, so nothing changes
+    assert weights_from(config.load("config.toml")["bridge"]) == res["weights"]
+
+
+def test_learn_needs_enough_evidence(tmp_path):
+    from chatel.learn import load_turns, learn, emphasis, write_weights
+    _synthetic_log(tmp_path / "a.jsonl", turns=2)
+    res = learn(load_turns([str(tmp_path / "a.jsonl")]), emphasis([]))
+    assert not res["write"] and res["weights"] == dict(form=0.4, shift=0.3, distress=0.3)
+    p = tmp_path / "c.toml"
+    p.write_text("# top\n[olvaso]\nseed = 2\n", encoding="utf-8")
+    write_weights(str(p), dict(form=0.2, shift=0.3, distress=0.5))
+    import tomllib
+    d = tomllib.loads(p.read_text(encoding="utf-8"))
+    assert d["olvaso"]["seed"] == 2 and d["bridge"]["weight_distress"] == 0.5 and p.read_text().startswith("# top")

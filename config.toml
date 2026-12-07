@@ -18,3 +18,6 @@ folder = "runs"
 [bridge]
 candidates = 3                          # how many answers the LLM offers; the Olvasó picks one
 instructions = "en"                     # the LLM is instructed in English ("same": in the answer's language)
+weight_form = 0.4                       # how the Olvasó weighs a candidate: the form it wanted,
+weight_shift = 0.3                      # little shift to who it is,
+weight_distress = 0.3                   # little distress afterwards (python -m chatel learn fits these)
