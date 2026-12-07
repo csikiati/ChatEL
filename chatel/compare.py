@@ -14,7 +14,7 @@ import re
 import time
 
 from . import llm as llm_mod
-from .bridge import speak, repetition, leak, ASSISTANT, MARKUP, LEAK_LIMIT
+from .bridge import speak, weights_from, repetition, leak, ASSISTANT, MARKUP, LEAK_LIMIT
 from .reader import Reader
 from .textsense import message_features, word_events
 
@@ -35,7 +35,7 @@ def load_script(path):
     return meta, turns
 
 
-def run(meta, turns, arm, llm, seed, n_candidates=3, log_path=None, progress=None, instructions="en"):
+def run(meta, turns, arm, llm, seed, n_candidates=3, log_path=None, progress=None, instructions="en", weights=None):
     """One conversation. Returns its turns: what was said, the Olvasó's state before answering, the plan."""
     rd = Reader(seed, meta.get("lang", "auto"), 240, log_path, settings=dict(mode="compare-" + arm, script=meta))
     hist = [dict(role="system", content=SYSTEM_PLAIN)] if arm == "plain" else []
@@ -53,7 +53,7 @@ def run(meta, turns, arm, llm, seed, n_candidates=3, log_path=None, progress=Non
             rd.read(ans, "llm", at + 5)
         else:
             ans, rec = speak(rd, llm, hist, at + 5, n=n_candidates, seed=seed * 1000 + i * 10,
-                             instructions=instructions)
+                             instructions=instructions, weights=weights)
             plan = rec["plan"]
         hist.append(dict(role="assistant", content=ans))
         out.append(dict(user=u, reply=ans, rel=rel, plan=plan, seconds=round(time.time() - t, 2),
@@ -232,7 +232,8 @@ def compare(cfg, scripts, seeds, out_dir="reports", progress=None):
                 log = os.path.join(cfg["log"]["folder"], f"{stamp}-compare-{meta['name']}-s{seed}-{arm}.jsonl")
                 r["turns"][arm] = run(meta, turns, arm, llm, seed, n, log,
                                       (lambda a, i, k, s=meta["name"]: progress(s, seed, a, i, k)) if progress else None,
-                                      cfg.get("bridge", {}).get("instructions", "en"))
+                                      cfg.get("bridge", {}).get("instructions", "en"),
+                                      weights_from(cfg.get("bridge")))
                 r["measures"][arm] = measures(r["turns"][arm])
             results.append(r)
     md = os.path.join(out_dir, f"compare-{stamp}.md")
