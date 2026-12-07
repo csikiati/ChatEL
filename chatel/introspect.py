@@ -70,7 +70,7 @@ def rate(llm, text, seed=0):
         return None
 
 
-def answer(arm, rd, llm, hist, text, at, seed, instructions, weights=None, keep_state=False):
+def answer(arm, rd, llm, hist, text, at, seed, instructions, keep_state=False):
     """The reader reads your text and answers it (the Olvasó through the bridge, or plain).
     keep_state: the record also carries a copy of the Olvasó as it was when it chose ('at_generation')."""
     rd.read(text, "you", at)
@@ -81,7 +81,7 @@ def answer(arm, rd, llm, hist, text, at, seed, instructions, weights=None, keep_
         rec = None
     else:
         snap = copy.deepcopy(rd) if keep_state else None
-        ans, rec = speak(rd, llm, hist, at + 5, n=3, seed=seed, instructions=instructions, weights=weights)
+        ans, rec = speak(rd, llm, hist, at + 5, n=3, seed=seed, instructions=instructions)
         if snap is not None:
             snap.log_path = None
             rec = dict(rec, at_generation=snap)
@@ -149,7 +149,7 @@ def conversation(meta, turns, llm, seed, instructions, progress=None):
             at = i * meta["gap"]
             if arm == "olvaso" and i in points:
                 keep.append(dict(rd=copy.deepcopy(rd), hist=list(hist), at=at, i=i))
-            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions, weights,
+            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions,
                                     keep_state=True)
             replies.append(ans)
             if rec:
