@@ -242,28 +242,9 @@ def _form_fit(text, p, lang):
     return fit
 
 
-# How the Olvasó weighs a candidate: the form it wanted, little shift to who it is, little distress afterwards.
-# These are the defaults; [bridge] weight_form / weight_shift / weight_distress in config.toml override them
-# (`python -m chatel learn` fits them from the logs).
-WEIGHTS = dict(form=0.4, shift=0.3, distress=0.3)
-
-
-def weights_from(bridge_cfg=None):
-    """The candidate weights from a [bridge] config section, with WEIGHTS as defaults."""
-    b = bridge_cfg or {}
-    return {k: float(b.get("weight_" + k, v)) for k, v in WEIGHTS.items()}
-
-
-def combine(form, shift, distress, rep, lk, w=None):
-    """A candidate's score from its parts (also used by `learn` to re-rank logged candidates)."""
-    w = w or WEIGHTS
-    return (w["form"] * form + w["shift"] * (1 - min(1.0, 4 * shift)) + w["distress"] * (1 - min(1.0, distress))
-            - 0.3 * rep - lk)
-
-
-def choose(reader, candidates, p, at=None, earlier=(), weights=None):
+def choose(reader, candidates, p, at=None, earlier=()):
     """Re-read every candidate in a copy of the Olvasó; return (index, scores). Nothing real is changed.
-    earlier: its own last answers; repeating them costs. weights: see WEIGHTS."""
+    earlier: its own last answers; repeating them costs."""
     before = reader.s12.read_state()
     scores = []
     for c in candidates:
@@ -276,14 +257,14 @@ def choose(reader, candidates, p, at=None, earlier=(), weights=None):
         rep = repetition(c, earlier)
         lk = leak(c)
         form = _form_fit(c, p, p.get("lang", "hu")) * (1 - rep) * (0.1 if lk > LEAK_LIMIT else 1.0)
-        score = combine(form, shift, distress, rep, lk, weights)
+        score = 0.4 * form + 0.3 * (1 - min(1.0, 4 * shift)) + 0.3 * (1 - min(1.0, distress)) - 0.3 * rep - lk
         scores.append(dict(form=round(form, 4), shift=round(shift, 4), distress=round(distress, 4),
                            repeat=round(rep, 4), leak=round(lk, 4), score=round(score, 4)))
     best = max(range(len(candidates)), key=lambda i: (scores[i]["score"], -i))
     return best, scores
 
 
-def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="en", weights=None):
+def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="en"):
     """One turn of the Olvasó speaking: plan, ask the LLM for n candidates, choose, read its own words back.
     history: earlier messages [{'role': 'user'|'assistant', 'content': ...}]. Returns (text, record)."""
     s = reader.s12.relative()
@@ -310,11 +291,9 @@ def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="e
             cands.append(c)
     if not cands:
         raise RuntimeError(f"the LLM gave no answer: {last_error}")
-    weights = weights or WEIGHTS
-    i, scores = choose(reader, cands, p, at, earlier, weights)
+    i, scores = choose(reader, cands, p, at, earlier)
     text = cands[i]
-    rec = dict(state=reader.s12.read_state(), rel=s, plan=p, candidates=cands, scores=scores, chosen=i,
-               weights=dict(weights))
+    rec = dict(state=reader.s12.read_state(), rel=s, plan=p, candidates=cands, scores=scores, chosen=i)
     reader.note(kind="speak", **rec)
     reader.read(text, "self", at)
     return text, rec
