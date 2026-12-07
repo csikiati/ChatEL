@@ -70,8 +70,9 @@ def rate(llm, text, seed=0):
         return None
 
 
-def answer(arm, rd, llm, hist, text, at, seed, instructions, weights=None):
-    """The reader reads your text and answers it (the Olvasó through the bridge, or plain)."""
+def answer(arm, rd, llm, hist, text, at, seed, instructions, weights=None, keep_state=False):
+    """The reader reads your text and answers it (the Olvasó through the bridge, or plain).
+    keep_state: the record also carries a copy of the Olvasó as it was when it chose ('at_generation')."""
     rd.read(text, "you", at)
     hist = hist + [dict(role="user", content=text)]
     if arm == "plain":
@@ -79,7 +80,11 @@ def answer(arm, rd, llm, hist, text, at, seed, instructions, weights=None):
         rd.read(ans, "llm", at + 5)
         rec = None
     else:
+        snap = copy.deepcopy(rd) if keep_state else None
         ans, rec = speak(rd, llm, hist, at + 5, n=3, seed=seed, instructions=instructions, weights=weights)
+        if snap is not None:
+            snap.log_path = None
+            rec = dict(rec, at_generation=snap)
     return ans, hist + [dict(role="assistant", content=ans)], rec
 
 
@@ -144,7 +149,8 @@ def conversation(meta, turns, llm, seed, instructions, progress=None, weights=No
             at = i * meta["gap"]
             if arm == "olvaso" and i in points:
                 keep.append(dict(rd=copy.deepcopy(rd), hist=list(hist), at=at, i=i))
-            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions, weights)
+            ans, hist, rec = answer(arm, rd, llm, hist, u, at, seed * 1000 + i * 10, instructions, weights,
+                                    keep_state=True)
             replies.append(ans)
             if rec:
                 out["rejected"] += [c for k, c in enumerate(rec["candidates"]) if k != rec["chosen"]]
