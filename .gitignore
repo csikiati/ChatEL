@@ -6,3 +6,6 @@ runs/
 reports/*
 !reports/findings-*.md
 resources/
+apikey.txt
+*.key
+.env

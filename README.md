@@ -54,6 +54,19 @@ strongest dimensions and its intent; `/why` shows the rules that fired and every
 Settings are in `config.toml`: the LLM (`provider`, `base_url`, `model`, `temperature`), the Olvasó's `seed` and
 `language` (auto, or fix it to hu or en), and the log folder. `provider = "echo"` is a stand-in that needs no model.
 
+## Other LLMs (OpenAI-compatible APIs)
+
+`provider = "openai"` speaks to any OpenAI-compatible `/chat/completions` API. `config.nvidia.toml` is set up for
+NVIDIA's API (`z-ai/glm-5.3-flash`):
+
+1. Put your API key in `apikey.txt` beside the config, one line and nothing else (or set `CHATEL_API_KEY`).
+   `apikey.txt` is in `.gitignore`, and the key is never written to config files or logs.
+2. `python -m chatel --config config.nvidia.toml check`
+3. Then any command with the same `--config`, e.g. `introspect --quick` or `web`.
+
+Answers are asked for whole; a `<think>…</think>` part is dropped, and rate limits (HTTP 429) are waited out. If a
+model that thinks before answering returns empty answers, raise `max_tokens_floor` (e.g. 1024).
+
 ## How text reaches the Olvasó
 
 One word is one tick of the Olvasó. The endolexis engine is used unchanged; text is put on its existing channels:

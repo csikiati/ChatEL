@@ -262,3 +262,56 @@ def test_paired_recognition_measure():
     # word frequency leaves the text itself out
     freq, total = R.word_counts(["rare word", "common common common"])
     assert R.covariates("rare word", freq, total)[2] < R.covariates("common common common", freq, total)[2]
+
+
+def test_openai_compatible_provider(tmp_path, monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from chatel import llm
+    seen = dict(calls=0)
+
+    class Fake(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _json(self, code, obj, headers=()):
+            b = json.dumps(obj).encode()
+            self.send_response(code)
+            for k, v in headers:
+                self.send_header(k, v)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def do_GET(self):
+            self._json(200, {"data": [{"id": "z-ai/glm-5.3-flash"}]})
+
+        def do_POST(self):
+            seen["auth"] = self.headers.get("Authorization")
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen["calls"] += 1
+            if seen["calls"] == 1:                       # the first call is rate-limited
+                return self._json(429, {"error": "slow down"}, [("Retry-After", "0")])
+            self._json(200, {"choices": [{"message": {"content": "<think>hm</think>I am here."}}]})
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("CHATEL_API_KEY", raising=False)
+        cfg = dict(provider="openai", base_url=f"http://127.0.0.1:{srv.server_address[1]}/v1", model="z-ai/glm-5.3-flash")
+        try:
+            llm.make(cfg)
+            assert False, "no key: should refuse"
+        except llm.LLMError as ex:
+            assert "apikey.txt" in str(ex)
+        (tmp_path / "apikey.txt").write_text("# my key\nnvapi-secret\n", encoding="utf-8")
+        m = llm.make(cfg)
+        assert m.models() == ["z-ai/glm-5.3-flash"]
+        assert m.chat([dict(role="user", content="hi")], temperature=0.2, seed=3, num_predict=40) == "I am here."
+        assert seen["auth"] == "Bearer nvapi-secret" and seen["calls"] == 2
+        assert seen["body"]["max_tokens"] == 40 and seen["body"]["seed"] == 3 and seen["body"]["stream"] is False
+        assert "nvapi-secret" not in json.dumps(cfg)      # the key never enters the settings that get logged
+    finally:
+        srv.shutdown()
