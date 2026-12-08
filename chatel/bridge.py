@@ -264,10 +264,12 @@ def choose(reader, candidates, p, at=None, earlier=()):
     return best, scores
 
 
-def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="en"):
+def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="en", label=None):
     """One turn of the Olvasó speaking: plan, ask the LLM for n candidates, choose, read its own words back.
-    history: earlier messages [{'role': 'user'|'assistant', 'content': ...}]. Returns (text, record)."""
-    s = reader.s12.relative()
+    history: earlier messages [{'role': 'user'|'assistant', 'content': ...}]. Returns (text, record).
+    label: for experiments only, a relative state to write the inner voice from instead of the reader's own (the
+    decoy test); the reader itself still chooses among the candidates and reads its words back."""
+    s = reader.s12.relative() if label is None else dict(label)
     earlier = [m["content"] for m in history if m["role"] == "assistant"][-3:]
     said = " ".join(earlier).lower()
     words = [w for w in dict.fromkeys(reader.last_came) if w not in said]

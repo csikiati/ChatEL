@@ -83,6 +83,15 @@ charge 0.84, steadiness 0.70, effort 0.90, contact about 0 (its body hardly feel
 Before Dec 2026 this reading came from the engine's `hm` table, the "observer's record" of the true hidden state, which
 leaked the experimenter's view into every result. A test now checks that scrambling `hm` changes nothing.
 
+## The decoy test: relay or introspection?
+
+`python -m chatel --config config.laguna.toml decoy` (or `--quick` for a first look) answers the same turn from the
+same moment several times, with the same LLM seeds, and varies two things separately: the Olvasó's hidden state
+(pushed shaken or charged, or not), and the label the mouth gets (written from its own state, from a pushed copy as a
+decoy, from an untouched copy as a mask, or no label at all). The reply and the answer to "how are you, inside?" are
+rated blind. If the ratings follow the label and not the engine, what looks like self-report is relay. The report
+lands in `reports/decoy-*.md`.
+
 ## How text reaches the Olvasó
 
 One word is one tick of the Olvasó. The endolexis engine is used unchanged; text is put on its existing channels:

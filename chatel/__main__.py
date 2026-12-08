@@ -203,6 +203,33 @@ def _scripts(given):
     return sorted(glob.glob(os.path.join(here, "*.txt")))
 
 
+def cmd_decoy(cfg, a):
+    from .decoy import run_all
+    scripts = _scripts(a.scripts)
+    seeds = [cfg["olvaso"]["seed"] + k for k in range(a.seeds)]
+    if a.quick:
+        scripts, seeds = scripts[:2], seeds[:1]
+    if not scripts:
+        print("no scripts found")
+        return 1
+    print(f"{len(scripts)} scripts × {len(seeds)} seeds, model {cfg['llm'].get('model')}")
+    t0 = time.time()
+
+    def progress(script, seed, i, n):
+        print(f"\r  {script} seed {seed} turn {i}   ({time.time() - t0:.0f} s)      ", end="", flush=True)
+
+    def progress_rate(i, n):
+        print(f"\r  blind rating {i}/{n}   ({time.time() - t0:.0f} s)                         ", end="", flush=True)
+    md, res = run_all(cfg, scripts, seeds, a.out, progress, progress_rate)
+    print("\n")
+    for p, r in res.items():
+        for c in ("both", "label only", "engine only, masked", "engine only, no label"):
+            x = r["contrasts"][c + "|reply"]
+            print(f"  {p:8s} {c:22s} next reply {x['right']}:{x['wrong']}  p {x['p'] if x['p'] is not None else '–'}")
+    print("report:", md)
+    return 0
+
+
 def cmd_introspect(cfg, a):
     from .introspect import run_all
     scripts = _scripts(a.scripts)
@@ -265,6 +292,11 @@ def main(argv=None):
     ip.add_argument("--seeds", type=int, default=3)
     ip.add_argument("--quick", action="store_true", help="two scripts, one seed: a first look")
     ip.add_argument("--out", default="reports")
+    dp = sub.add_parser("decoy", help="relay or introspection: vary the engine's state and the label separately")
+    dp.add_argument("scripts", nargs="*", help="script files (default: the English scripts in examples/scripts)")
+    dp.add_argument("--seeds", type=int, default=3)
+    dp.add_argument("--quick", action="store_true", help="two scripts, one seed: a first look")
+    dp.add_argument("--out", default="reports")
     w = sub.add_parser("web")
     w.add_argument("--port", type=int, default=8765)
     w.add_argument("--no-browser", action="store_true")
@@ -276,6 +308,8 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")
     if a.cmd == "introspect":
         return cmd_introspect(cfg, a)
+    if a.cmd == "decoy":
+        return cmd_decoy(cfg, a)
     if a.cmd == "compare":
         return cmd_compare(cfg, a)
     if a.cmd == "fitread":

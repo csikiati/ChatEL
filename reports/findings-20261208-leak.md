@@ -49,3 +49,24 @@ not yet reflect on itself.
   before their push and self-report numbers are quoted again.
 - The other errors in the architecture review remain: the loop is still open (content out, form in), and choosing is
   still by least disturbance. These are the next steps.
+
+## Laguna, rerun without the leak (`introspect-20261208-220451`, 12 conversations)
+
+| | with the leak (20:28) | without (22:04) |
+|---|---|---|
+| self-report: uncertainty ~ uncertainty | 0.43 | 0.34 |
+| self-report: charge ~ energy (plain arm) | 0.13 (0.24) | 0.29 (0.25) |
+| self-report mean (plain arm) | 0.08 (0.01) | 0.07 (0.03) |
+| pushes read the right way: shaken / charged / alone | 24 / 22 / 23 of 24 | 24 / 24 / 21 of 24 (all p < 0.001) |
+| next reply the right way: shaken | 18:2, p < 0.001 | **15:4, p = 0.02** |
+| next reply the right way: charged | 6:10 | 10:5, p = 0.30 |
+| next reply the right way: alone | 6:3 | 5:9 |
+| self-recognition, paired, controlled, at the end | 0.51 | 0.55 [0.48, 0.63], p = 0.05 |
+
+**The main effects survive the leak's removal.** It reads its pushes through its own felt channels, and a shaken
+push still reaches the next reply (15:4). Uncertainty is still the one dimension in its self-report. Charge in the
+self-report is no better than in the plain arm, so it shows the conversation's energy, not the Olvasó's.
+
+This does not settle the other objection. The felt-sense line is still a label handed to the mouth, so "shaken
+reaches the words" may be relay (the mouth paraphrasing the label) rather than introspection. The decoy and no-label
+conditions from the architecture review are the test for that. Novelty still reads high at almost every probe.
