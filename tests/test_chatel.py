@@ -336,3 +336,38 @@ def test_openai_compatible_provider(tmp_path, monkeypatch):
         assert "nvapi-secret" not in json.dumps(cfg)      # the key never enters the settings that get logged
     finally:
         srv.shutdown()
+
+
+def test_probe_reports_each_way(tmp_path, monkeypatch, capsys):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from chatel import probe
+
+    class Fake(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if "seed" in body and body["seed"] == 1:     # pretend the seed is what makes it hang
+                import time as _t
+                _t.sleep(1.0)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n')
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("CHATEL_API_KEY", raising=False)
+        (tmp_path / "apikey.txt").write_text("nvapi-secret\n", encoding="utf-8")
+        probe.run(dict(base_url=f"http://127.0.0.1:{srv.server_address[1]}/v1", model="m"), timeout=0.3)
+        out = capsys.readouterr().out
+        assert "1 as ChatEL asks now" in out and "2 without seed" in out
+        lines = {l.split("  ")[1].strip(): l for l in out.splitlines() if l.startswith("  ")}
+        assert "nothing within" in lines["1 as ChatEL asks now"] and "answers" in lines["2 without seed"]
+        assert "nvapi-secret" not in out
+    finally:
+        srv.shutdown()
