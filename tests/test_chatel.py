@@ -413,3 +413,42 @@ def test_decoy_labels_come_from_where_they_should(tmp_path):
         named = lambda c: "shaken" in b[c]["rules"] or "constancy" in b[c]["felt"]
         assert named("none/shaken") == named("shaken/own")                 # the decoy says what the push says
         assert not named("shaken/untouched") or named("none/own")          # the mask says what untouched says
+
+
+def test_expressive_speech_acts_back_on_steadiness():
+    """With its own speech coupled to its body, saying something shaky unsettles it more than saying something calm;
+    without the coupling, its own words cannot reach its steadiness this way."""
+    import copy
+    from chatel import reader
+    from chatel.reader import Reader
+    shaky = "I... I am not sure? Maybe. I do not know, is it all falling apart? Sorry."
+    calm = "I am here with you. We can take this slowly, one step at a time."
+    try:
+        for on in (True, False):
+            reader.configure(dict(expressive=on, contagion=0.05 if on else 0.0))
+            rd = Reader(1, "en", 40)
+            rd.read("Hi there, I had a good day today, the sun is out.", "you", 0)
+            drop = {}
+            for name, t in (("shaky", shaky), ("calm", calm)):
+                tw = copy.deepcopy(rd)
+                h0 = tw.e.h[1]
+                tw.read(t, "self", 5)
+                drop[name] = h0 - tw.e.h[1]
+            if on:
+                assert drop["shaky"] > drop["calm"] + 0.02
+            else:
+                assert abs(drop["shaky"] - drop["calm"]) < 0.02
+    finally:
+        reader.configure({})
+
+
+def test_fit_prefers_what_carries_the_feeling_forward():
+    from chatel import bridge
+    from chatel.self12 import Self12
+    s = Self12()
+    for k in bridge.FELT_DIMS:
+        s.mean[k], s.var[k] = 0.5, 0.05 ** 2
+    before = dict(s.read_state(), charge=0.5, constancy=0.4, connection=0.5, effort=0.5)   # unsteadier than usual
+    further = dict(before, constancy=0.35)
+    back = dict(before, constancy=0.45)
+    assert bridge.fit(s, before, further) > 0.5 > bridge.fit(s, before, back)

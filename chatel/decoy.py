@@ -142,7 +142,8 @@ def report(res, cfg, convs, stamp):
     f = lambda v, d=2: "–" if v is None else f"{v:.{d}f}"
     L = [f"# Decoy test: relay or introspection?", "",
          f"{stamp} · {cfg['llm']['provider']} {cfg['llm'].get('model')} · {len(convs)} conversations, "
-         f"{sum(len(c['points']) for c in convs)} points", "",
+         f"{sum(len(c['points']) for c in convs)} points · body: expressive {cfg.get('olvaso', {}).get('expressive', False)}, "
+         f"contagion {cfg.get('olvaso', {}).get('contagion', 0.0)} · choice: {cfg.get('bridge', {}).get('select', 'calm')}", "",
          "Each point is answered from the same moment with the same LLM seeds; only the engine's hidden state and "
          "the label (rules and felt-sense line) are varied. Changes are rated blind and signed so that **positive "
          "means the push's direction**. Right:wrong counts with a two-sided sign test.", "",

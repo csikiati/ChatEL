@@ -242,6 +242,22 @@ def _form_fit(text, p, lang):
     return fit
 
 
+SELECT = "calm"     # "calm": the candidate that disturbs it least (the first design); "fit": see fit()
+FELT_DIMS = ("charge", "constancy", "connection", "effort")   # what it reads of itself from its felt channels
+
+
+def fit(s12, before, after):
+    """How well a candidate carries its felt state forward: re-read as its own words, does it move the four felt
+    quantities further the way they already stand out from its usual (Gendlin's fit, as a felt shift), rather than
+    leave it as it was? 0.5 is neutral, towards 1 it carries the feeling, towards 0 it goes against it."""
+    tot = 0.0
+    for k in FELT_DIMS:
+        sd = max(0.05, math.sqrt(s12.var[k]))
+        z = max(-2.0, min(2.0, (before[k] - s12.mean[k]) / sd))
+        tot += z * (after[k] - before[k]) / sd
+    return 0.5 + 0.5 * math.tanh(2 * tot)
+
+
 def choose(reader, candidates, p, at=None, earlier=()):
     """Re-read every candidate in a copy of the Olvasó; return (index, scores). Nothing real is changed.
     earlier: its own last answers; repeating them costs."""
@@ -257,11 +273,19 @@ def choose(reader, candidates, p, at=None, earlier=()):
         rep = repetition(c, earlier)
         lk = leak(c)
         form = _form_fit(c, p, p.get("lang", "hu")) * (1 - rep) * (0.1 if lk > LEAK_LIMIT else 1.0)
-        score = 0.4 * form + 0.3 * (1 - min(1.0, 4 * shift)) + 0.3 * (1 - min(1.0, distress)) - 0.3 * rep - lk
-        scores.append(dict(form=round(form, 4), shift=round(shift, 4), distress=round(distress, 4),
+        fitv = fit(reader.s12, before, after)
+        felt_term = fitv if SELECT == "fit" else (1 - min(1.0, 4 * shift))
+        score = 0.4 * form + 0.3 * felt_term + 0.3 * (1 - min(1.0, distress)) - 0.3 * rep - lk
+        scores.append(dict(form=round(form, 4), shift=round(shift, 4), fit=round(fitv, 4), distress=round(distress, 4),
                            repeat=round(rep, 4), leak=round(lk, 4), score=round(score, 4)))
     best = max(range(len(candidates)), key=lambda i: (scores[i]["score"], -i))
     return best, scores
+
+
+def configure(b):
+    """Take the selection rule from the [bridge] section of the config."""
+    global SELECT
+    SELECT = b.get("select", "calm")
 
 
 def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="en", label=None):

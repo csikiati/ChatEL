@@ -92,6 +92,24 @@ decoy, from an untouched copy as a mask, or no label at all). The reply and the 
 rated blind. If the ratings follow the label and not the engine, what looks like self-report is relay. The report
 lands in `reports/decoy-*.md`.
 
+## Choosing a reply by fit (its own speech as body)
+
+The first decoy run on Laguna showed relay: the reply followed the label, not the engine. So the engine now has a way
+to shape what is said without any label:
+
+- **Its own words count as its visible body** (`[olvaso] expressive = true`). Before, it heard its own speech
+  "unseen". Now a hedging, broken, questioning reply looks to it the way a trembling face would, and with endolexis
+  stage 9 contagion (`contagion = 0.05`) seeing that trembling unsettles it a little.
+- **Candidates are kept by fit** (`[bridge] select = "fit"`). Each candidate is re-read in a copy of the Olvasó, and
+  the one whose re-reading carries its felt state further in the direction it already leans (unsteadier when it is
+  unsteady, livelier when lively) scores highest. The old rule (`select = "calm"`) kept the least disturbing one,
+  which pulled every reply back toward the usual.
+
+Both are on in the shipped configs. The check is the decoy test's "engine only, no label" row: with no label at all,
+a shaken Olvasó should now pick shakier replies. The coupling is small (a shaky reply moves its steadiness about
+0.04 more than a calm one), so expect a weak effect; set `select = "calm"` and `expressive = false` to get the old
+behaviour.
+
 ## How text reaches the Olvasó
 
 One word is one tick of the Olvasó. The endolexis engine is used unchanged; text is put on its existing channels:

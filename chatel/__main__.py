@@ -304,6 +304,9 @@ def main(argv=None):
     rp.add_argument("log")
     a = p.parse_args(argv)
     cfg = config.load(a.config)
+    from . import bridge as _bridge, reader as _reader
+    _reader.configure(cfg.get("olvaso", {}))
+    _bridge.configure(cfg.get("bridge", {}))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     if a.cmd == "introspect":
