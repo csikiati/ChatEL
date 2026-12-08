@@ -28,7 +28,30 @@ PRESENCE = {"you": 0.8, "file": 0.6, "llm": 0.6, "self": 0.15}
 #   the word itself, as a sound in the speaker's voice (content words only; small words are heard as rhythm)
 
 
-def _sense(ev, speaker, msg):
+# How its body and its own speech are coupled (set from [olvaso] in the config with configure()):
+#   expressive  its own words are also its visible expression: hedges and questions show as trembling, 'you'/'we' as
+#               reaching out, exclamations and feeling words as stirring, as they do for the other's words
+#   contagion   endolexis stage 9: what it sees trembling more than itself unsettles it (per tick). With expressive on,
+#               that includes its own shaky speech, so what it says acts back on how steady it is.
+BODY = dict(expressive=False, contagion=0.0)
+
+
+def configure(o):
+    """Take the body settings from the [olvaso] section of the config."""
+    BODY["expressive"] = bool(o.get("expressive", False))
+    BODY["contagion"] = float(o.get("contagion", 0.0))
+
+
+def _seen(ev, msg):
+    return [
+        min(1.0, msg["words"] / 60),
+        min(1.0, 0.2 + 0.6 * (ev["question"] or ev["uncertain"]) + 0.5 * msg["uncertain"]),
+        min(1.0, 0.2 + 0.6 * (ev["you"] or ev["we"]) + 0.5 * (msg["you"] + msg["we"])),
+        min(1.0, 0.2 + 0.5 * (ev["exclaim"] or ev["good"] or ev["bad"])),
+    ]
+
+
+def _sense(ev, speaker, msg, expressive=False):
     s = dict(
         typing=min(1.0, ev["length"] / 10),
         vowels=ev["vowels"],
@@ -36,21 +59,17 @@ def _sense(ev, speaker, msg):
         px=ev["pos"], py=ev["sent"],
         presence=PRESENCE.get(speaker, 0.6),
     )
-    if speaker == "self":
+    if speaker == "self" and not expressive:
         s["unseen"] = True
     else:
-        s["seen"] = [
-            min(1.0, msg["words"] / 60),
-            min(1.0, 0.2 + 0.6 * (ev["question"] or ev["uncertain"]) + 0.5 * msg["uncertain"]),
-            min(1.0, 0.2 + 0.6 * (ev["you"] or ev["we"]) + 0.5 * (msg["you"] + msg["we"])),
-            min(1.0, 0.2 + 0.5 * (ev["exclaim"] or ev["good"] or ev["bad"])),
-        ]
+        s["seen"] = _seen(ev, msg)
     return s
 
 
 class Reader:
-    def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None):
-        reset(RECALL=True, VOICES=True)
+    def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None, body=None):
+        self.body = dict(BODY if body is None else body)
+        reset(RECALL=True, VOICES=True, CONTAGION=self.body["contagion"])
         self.seed, self.lang, self.max_quiet = seed, lang, max_quiet_ticks
         self.e = Olvaso(seed)
         self.s12 = Self12()
@@ -63,7 +82,7 @@ class Reader:
         if log_path:
             os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
             self._write(dict(type="start", chatel=_version(), endolexis=getattr(endolexis, "__version__", "?"),
-                             seed=seed, lang=lang, max_quiet_ticks=max_quiet_ticks, settings=self.settings,
+                             seed=seed, lang=lang, max_quiet_ticks=max_quiet_ticks, settings=self.settings, body=self.body,
                              wall=time.strftime("%Y-%m-%d %H:%M:%S")))
 
     def _write(self, rec):
@@ -93,7 +112,7 @@ class Reader:
         for ev in word_events(text, lang):
             w = ev["w"] if ev["content"] else None
             iw = [dict(w=w, **{"from": VOICE.get(speaker, 0)})] if w else ()
-            r = self.e.tick(_sense(ev, speaker, msg), None, None, incoming_words=iw)
+            r = self.e.tick(_sense(ev, speaker, msg, self.body["expressive"]), None, None, incoming_words=iw)
             self.s12.tick(self.e, r, ev, speaker, OL.MAXC)
             if r.get("said"):
                 came.append(r["said"])
@@ -128,7 +147,7 @@ def replay(log_path, tol=1e-6):
         recs = [json.loads(l) for l in f if l.strip()]
     st = recs[0]
     assert st["type"] == "start", "a log starts with its start record"
-    rd = Reader(st["seed"], st["lang"], st["max_quiet_ticks"])
+    rd = Reader(st["seed"], st["lang"], st["max_quiet_ticks"], body=st.get("body", dict(expressive=False, contagion=0.0)))
     bad = []
     n = 0
     for rec in recs[1:]:

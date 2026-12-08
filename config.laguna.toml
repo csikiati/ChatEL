@@ -21,10 +21,13 @@ retries = 5                             # waits out rate limits (HTTP 429)
 seed = 1
 language = "en"
 max_quiet_ticks = 240
+expressive = true                       # its own words are also its visible expression (hedges show as trembling...)
+contagion = 0.05                        # endolexis stage 9: seeing trembling (its own speech too) unsettles it
 
 [log]
 folder = "runs"
 
 [bridge]
+select = "fit"                          # "fit": keep the candidate that carries its felt state forward; "calm": the least disturbing (old)
 candidates = 3
 instructions = "en"
