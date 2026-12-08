@@ -72,6 +72,17 @@ answer. The model's thinking (`reasoning_content` or `<think>…</think>`) is dr
 timeouts are retried. With no limit from ChatEL, `max_tokens` (1024) applies. If a model that thinks before
 answering returns empty answers, raise `max_tokens_floor` (e.g. 1024).
 
+## How the Olvasó reads itself
+
+Its reading of its four hidden quantities (charge, steadiness, contact, effort) comes only from what the engine itself
+has: its felt channels, how its own body looks to it, and the felt channels its current reading of itself expects
+(`chatel/selfread.py`). A linear map from those to the four numbers is fitted offline on Olvasók the experiments
+never use (`python -m chatel fitread`, written to `chatel/selfread.json`). Held-out R² of the changes within one run:
+charge 0.84, steadiness 0.70, effort 0.90, contact about 0 (its body hardly feels contact).
+
+Before Dec 2026 this reading came from the engine's `hm` table, the "observer's record" of the true hidden state, which
+leaked the experimenter's view into every result. A test now checks that scrambling `hm` changes nothing.
+
 ## How text reaches the Olvasó
 
 One word is one tick of the Olvasó. The endolexis engine is used unchanged; text is put on its existing channels:

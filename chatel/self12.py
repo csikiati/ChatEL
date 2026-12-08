@@ -9,6 +9,10 @@ Every value is between 0 and 1; 0.5 means neutral for valence. Nothing here is r
 """
 import math
 
+import numpy as np
+
+from .selfread import SelfRead, features as _read_features
+
 DIMS = ["charge", "constancy", "connection", "effort", "novelty", "uncertainty", "coherence", "valence",
         "intimacy", "agency", "rhythm", "complexity"]
 HU = {"charge": "töltés", "constancy": "állandóság", "connection": "kapcsolat", "effort": "erőfeszítés",
@@ -47,14 +51,22 @@ class Self12:
         self.mean = dict(r0)      # how it usually is: a slow running mean and variance of each dimension
         self.var = {k: SD_FLOOR ** 2 for k in DIMS}
         self.nstat = 0
+        self.reader = SelfRead()  # reads the hidden quantities from engine-own quantities only (not the engine's hm)
+        self._sm = None
+        self.felt_bad = 0.0       # how bad it feels, smoothed: the engine's own felt channel, not its hidden h
+        self.trace = None         # set to a list to record (features, true h) for fitting the self-reading
 
     # ---------- per tick
     def tick(self, e, r, ev=None, speaker="you", maxc=60):
         """e: the Olvaso after its tick; r: what tick() returned; ev: the word event read this tick (or None)."""
         v = self.v
         self.h = [float(x) for x in e.h]
-        if 0 <= r["reading"] < len(e.hm):
-            self.read = [float(x) for x in e.hm[r["reading"]]["h"]]
+        self._sm, f = _read_features(e, r, self._sm)
+        self.felt_bad = float(self._sm[7]) / 3      # y[7] is 3 × distress: the innate "how bad it feels" channel
+        if self.trace is not None:
+            self.trace.append((f, list(self.h)))
+        if self.reader.W is not None:
+            self.read = self.reader.read(f)
         # the Olvasó's reading of itself is nearly always one clear pattern, so its unsureness shows as
         # switching between readings and as error in forecasting its own feeling
         switch = 1.0 if r["reading"] != self.prev_reading else 0.0

@@ -253,7 +253,7 @@ def choose(reader, candidates, p, at=None, earlier=()):
         rec = twin.read(c, "self", at)
         after = rec["read"]
         shift = math.sqrt(sum((after[k] - before[k]) ** 2 for k in DIMS) / len(DIMS))
-        distress = twin.e.distress()
+        distress = twin.s12.felt_bad   # how bad it feels (its felt channel), not the noise-free hidden distress
         rep = repetition(c, earlier)
         lk = leak(c)
         form = _form_fit(c, p, p.get("lang", "hu")) * (1 - rep) * (0.1 if lk > LEAK_LIMIT else 1.0)

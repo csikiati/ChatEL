@@ -246,6 +246,7 @@ def main(argv=None):
     p.add_argument("--config", help="settings file (default: config.toml here)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check")
+    sub.add_parser("fitread", help="fit how the Olvasó reads its hidden quantities from engine-own quantities")
     pr = sub.add_parser("probe", help="OpenAI-compatible APIs: try a few ways of asking, to see which one answers")
     pr.add_argument("--timeout", type=int, default=45)
     r = sub.add_parser("read")
@@ -277,6 +278,15 @@ def main(argv=None):
         return cmd_introspect(cfg, a)
     if a.cmd == "compare":
         return cmd_compare(cfg, a)
+    if a.cmd == "fitread":
+        from . import selfread
+        r2, r2w, ntr, nte = selfread.fit()
+        print(f"self-reading fitted on {ntr} ticks, checked on {nte} held-out ticks (other Olvasók); R² held out:")
+        print("  quantity    level   changes within one run")
+        for k in r2:
+            print(f"  {k:10s} {r2[k]:6.3f}  {r2w[k]:6.3f}")
+        print("written to", selfread.WEIGHTS)
+        return 0
     if a.cmd == "probe":
         from . import probe
         return probe.run(cfg["llm"], a.timeout)
