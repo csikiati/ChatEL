@@ -246,6 +246,8 @@ def main(argv=None):
     p.add_argument("--config", help="settings file (default: config.toml here)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check")
+    pr = sub.add_parser("probe", help="OpenAI-compatible APIs: try a few ways of asking, to see which one answers")
+    pr.add_argument("--timeout", type=int, default=45)
     r = sub.add_parser("read")
     r.add_argument("file")
     r.add_argument("--times", type=int, default=3, help="how many times it reads the file over")
@@ -275,6 +277,9 @@ def main(argv=None):
         return cmd_introspect(cfg, a)
     if a.cmd == "compare":
         return cmd_compare(cfg, a)
+    if a.cmd == "probe":
+        from . import probe
+        return probe.run(cfg["llm"], a.timeout)
     if a.cmd == "web":
         from .web import serve
         return serve(cfg, a.port, not a.no_browser)
