@@ -64,8 +64,10 @@ NVIDIA's API (`z-ai/glm-5.3-flash`):
 2. `python -m chatel --config config.nvidia.toml check`
 3. Then any command with the same `--config`, e.g. `introspect --quick` or `web`.
 
-Answers are asked for whole; a `<think>…</think>` part is dropped, and rate limits (HTTP 429) are waited out. If a
-model that thinks before answering returns empty answers, raise `max_tokens_floor` (e.g. 1024).
+Answers are streamed (`stream = true`), so `timeout_s` limits only the silence between two pieces, not the whole
+answer. The model's thinking (`reasoning_content` or `<think>…</think>`) is dropped; rate limits, busy servers and
+timeouts are retried. With no limit from ChatEL, `max_tokens` (1024) applies. If a model that thinks before
+answering returns empty answers, raise `max_tokens_floor` (e.g. 1024).
 
 ## How text reaches the Olvasó
 

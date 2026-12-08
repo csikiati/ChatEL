@@ -10,7 +10,9 @@ base_url = "https://integrate.api.nvidia.com/v1"
 model = "z-ai/glm-5.3-flash"
 api_key_file = "apikey.txt"
 temperature = 0.5
-timeout_s = 120
+timeout_s = 120                         # longest silence while streaming, not the whole answer
+stream = true                           # like NVIDIA's sample; set false to ask for whole answers
+max_tokens = 1024                       # when ChatEL gives no limit
 max_tokens_floor = 0                    # if answers come back empty (a model that thinks first), try 1024
 retries = 5                             # waits out rate limits (HTTP 429)
 # extra = { chat_template_kwargs = { enable_thinking = false } }   # if the model supports turning thinking off

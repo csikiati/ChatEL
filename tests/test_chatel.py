@@ -293,7 +293,19 @@ def test_openai_compatible_provider(tmp_path, monkeypatch):
             seen["calls"] += 1
             if seen["calls"] == 1:                       # the first call is rate-limited
                 return self._json(429, {"error": "slow down"}, [("Retry-After", "0")])
-            self._json(200, {"choices": [{"message": {"content": "<think>hm</think>I am here."}}]})
+            if seen["body"]["messages"][-1]["content"] == "sleep":
+                import time as _t
+                _t.sleep(1.0)                                # longer than the client's timeout
+                return self._json(200, {"choices": [{"message": {"content": "late"}}]})
+            if not seen["body"]["stream"]:
+                return self._json(200, {"choices": [{"message": {"content": "<think>hm</think>I am here."}}]})
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for d in [{"reasoning_content": "let me think"}, {"content": "I am "}, {"content": "here, streaming."}]:
+                self.wfile.write(b"data: " + json.dumps({"choices": [{"delta": d}]}).encode() + b"\n\n")
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -307,11 +319,20 @@ def test_openai_compatible_provider(tmp_path, monkeypatch):
         except llm.LLMError as ex:
             assert "apikey.txt" in str(ex)
         (tmp_path / "apikey.txt").write_text("# my key\nnvapi-secret\n", encoding="utf-8")
-        m = llm.make(cfg)
+        m = llm.make(dict(cfg, stream=False))
         assert m.models() == ["z-ai/glm-5.3-flash"]
         assert m.chat([dict(role="user", content="hi")], temperature=0.2, seed=3, num_predict=40) == "I am here."
         assert seen["auth"] == "Bearer nvapi-secret" and seen["calls"] == 2
         assert seen["body"]["max_tokens"] == 40 and seen["body"]["seed"] == 3 and seen["body"]["stream"] is False
+        m = llm.make(cfg)                                 # streaming is the default; thinking is left out
+        assert m.chat([dict(role="user", content="hi")]) == "I am here, streaming."
+        assert seen["body"]["stream"] is True and seen["body"]["max_tokens"] == 1024
+        m = llm.make(dict(cfg, timeout_s=0.3, retries=1))
+        try:
+            m.chat([dict(role="user", content="sleep")])
+            assert False, "should time out"
+        except llm.LLMError as ex:
+            assert "no answer within" in str(ex)
         assert "nvapi-secret" not in json.dumps(cfg)      # the key never enters the settings that get logged
     finally:
         srv.shutdown()

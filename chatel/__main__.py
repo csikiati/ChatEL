@@ -50,7 +50,14 @@ def cmd_check(cfg, a):
         print(f"  {c['model']} is not pulled yet: ollama pull {c['model']}")
         return 1
     t = time.time()
-    ans = m.chat([dict(role="user", content="Say hello in three words.")], seed=1)
+    try:
+        ans = m.chat([dict(role="user", content="Say hello in three words.")], seed=1, num_predict=256)
+    except llm.LLMError as ex:
+        print(f"  the model did not answer ({time.time() - t:.0f} s):", ex)
+        return 1
+    if not ans.strip():
+        print("  the model answered with nothing (it may spend its tokens thinking): raise max_tokens_floor")
+        return 1
     print(f"  answer in {time.time() - t:.1f} s: {ans.strip()[:120]}")
     print("OK")
     return 0
