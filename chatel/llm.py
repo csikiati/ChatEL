@@ -12,6 +12,7 @@ provider "echo":   a stand-in that needs no model; it answers with a fixed sente
 import json
 import os
 import re
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -66,56 +67,90 @@ def read_key(path="apikey.txt", env="CHATEL_API_KEY"):
 
 
 class OpenAICompat:
-    """Any OpenAI-compatible chat API. Answers are asked for whole (no streaming); a model's <think>…</think> part,
-    if any, is dropped. Rate limits (HTTP 429) are waited out a few times."""
+    """Any OpenAI-compatible chat API. Answers are streamed by default (as NVIDIA's own sample does), so a slow or
+    thinking model keeps the connection alive and timeout_s only limits the silence between two pieces. The thinking
+    part (reasoning_content, or <think>…</think> in the text) is dropped. Rate limits (HTTP 429), busy servers and
+    timeouts are retried a few times."""
 
     def __init__(self, base_url="https://integrate.api.nvidia.com/v1", model="z-ai/glm-5.3-flash", temperature=0.7,
-                 timeout_s=120, api_key_file="apikey.txt", max_tokens_floor=0, retries=5, extra=None, **_):
+                 timeout_s=120, api_key_file="apikey.txt", max_tokens_floor=0, max_tokens=1024, retries=5,
+                 stream=True, extra=None, **_):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.temperature = temperature
         self.timeout = timeout_s
         self.key = read_key(api_key_file)
         self.floor = int(max_tokens_floor)   # thinking models spend tokens before they answer: give them room
+        self.max_tokens = int(max_tokens)     # used when the caller gives no limit (else thinking can run on)
         self.retries = int(retries)
+        self.stream = bool(stream)
         self.extra = dict(extra or {})        # anything else the API takes, e.g. chat_template_kwargs
 
-    def _call(self, path, body=None):
+    def _call(self, path, body=None, stream=False):
         data = None if body is None else json.dumps(body).encode("utf-8")
         for attempt in range(self.retries + 1):
             req = urllib.request.Request(self.base_url + path, data=data, method="POST" if data else "GET", headers={
-                "Content-Type": "application/json", "Accept": "application/json",
+                "Content-Type": "application/json", "Accept": "text/event-stream" if stream else "application/json",
                 "Authorization": "Bearer " + self.key})
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                    return json.loads(r.read().decode("utf-8"))
+                    return _read_stream(r) if stream else json.loads(r.read().decode("utf-8"))
             except urllib.error.HTTPError as ex:
-                if ex.code in (429, 502, 503) and attempt < self.retries:
+                if ex.code in (429, 502, 503, 504) and attempt < self.retries:
                     wait = ex.headers.get("Retry-After")
                     time.sleep(float(wait) if wait and wait.replace(".", "", 1).isdigit() else 2 ** attempt)
                     continue
                 detail = ex.read().decode("utf-8", "replace")[:300]
                 raise LLMError(f"{self.base_url}{path}: HTTP {ex.code} {detail}") from ex
+            except (TimeoutError, socket.timeout) as ex:
+                if attempt < min(self.retries, 2):
+                    continue
+                raise LLMError(f"{self.base_url}{path}: no answer within {self.timeout} s "
+                               f"({attempt + 1} tries); the model may be busy or thinking at length") from ex
             except urllib.error.URLError as ex:
+                if isinstance(ex.reason, (TimeoutError, socket.timeout)) and attempt < min(self.retries, 2):
+                    continue
                 raise LLMError(f"cannot reach {self.base_url}: {ex}") from ex
 
     def models(self):
         return [m["id"] for m in self._call("/models").get("data", [])]
 
     def chat(self, messages, temperature=None, seed=None, num_predict=None, **options):
-        body = dict(model=self.model, messages=messages, stream=False,
+        body = dict(model=self.model, messages=messages, stream=self.stream,
                     temperature=self.temperature if temperature is None else temperature, **self.extra)
         if seed is not None:
             body["seed"] = seed
-        if num_predict or self.floor:
-            body["max_tokens"] = max(int(num_predict or 0), self.floor)
+        body["max_tokens"] = max(int(num_predict or self.max_tokens), self.floor)
         # repeat_penalty and other Ollama options have no exact match here and are left out
+        if self.stream:
+            return THINK.sub("", self._call("/chat/completions", body, stream=True)).strip()
         r = self._call("/chat/completions", body)
         try:
             text = r["choices"][0]["message"].get("content") or ""
         except (KeyError, IndexError) as ex:
             raise LLMError(f"unexpected answer: {str(r)[:300]}") from ex
         return THINK.sub("", text).strip()
+
+
+def _read_stream(r):
+    """Collect the answer text from a server-sent-events stream; thinking (reasoning_content) is skipped."""
+    parts = []
+    for raw in r:
+        line = raw.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue
+        data = line[5:].strip()
+        if data == "[DONE]":
+            break
+        try:
+            ev = json.loads(data)
+        except ValueError:
+            continue
+        if "error" in ev:
+            raise LLMError(f"error in the stream: {str(ev['error'])[:300]}")
+        for ch in ev.get("choices") or []:
+            parts.append((ch.get("delta") or {}).get("content") or "")
+    return "".join(parts)
 
 
 class Echo:
