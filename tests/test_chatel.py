@@ -371,3 +371,21 @@ def test_probe_reports_each_way(tmp_path, monkeypatch, capsys):
         assert "nvapi-secret" not in out
     finally:
         srv.shutdown()
+
+
+def test_self_reading_does_not_use_the_observers_record():
+    """The Olvasó's reading of its hidden quantities must come from engine-own quantities, never from e.hm
+    (the engine's observer's record, a running average of the true hidden state)."""
+    import copy
+    import random
+    from chatel.reader import Reader
+    rd = Reader(3, "en", 40)
+    rd.read("Hello there, how are you today? I hope things are good.", "you", 0)
+    a, b = copy.deepcopy(rd), copy.deepcopy(rd)
+    rng = random.Random(0)
+    for m in b.e.hm:                       # scramble the observer's record completely
+        m["h"] = [rng.random() for _ in m["h"]]
+    for x in (a, b):
+        x.read("I am not sure what to say, it was a strange day.", "you", 10)
+    assert a.s12.read_state() == b.s12.read_state()
+    assert getattr(a.s12, "felt_bad", 0) == getattr(b.s12, "felt_bad", 0)

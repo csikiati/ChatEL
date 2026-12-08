@@ -22,4 +22,4 @@ test = ["pytest"]
 packages = ["chatel"]
 
 [tool.setuptools.package-data]
-chatel = ["*.html"]
+chatel = ["*.html", "*.json"]

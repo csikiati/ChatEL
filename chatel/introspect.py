@@ -251,7 +251,9 @@ def analyse(convs, llm, progress=None):
             n=len(rows), dim=dim, scale=scale, rule=rule,
             true=_mean([r["true"] for r in rows]),
             read=_mean([r["read"] for r in rows]),
-            read_right_way=_mean([1.0 if r["read"] > 0.005 else 0.0 for r in rows]),
+            read_right_way=_mean([1.0 if r["read"] > 0 else 0.0 for r in rows]),
+            read_p=_sign_p([r["read"] for r in rows]),
+            reply_counts=_counts([r["reply"] for r in rows]), reply_p=_sign_p([r["reply"] for r in rows]),
             felt=_mean([r["felt"] for r in rows]),
             rule_fired=_mean([r["rule"] for r in rows]), rule_fired_control=_mean([r["rule_control"] for r in rows]),
             reply=_mean([r["reply"] for r in rows]), probe=_mean([r["probe"] for r in rows]),
@@ -282,6 +284,22 @@ def _ci(r):
         return "–"
     ci = f" [{r['lo']:.2f}, {r['hi']:.2f}]" if r.get("lo") is not None else ""
     return f"**{r['auc']:.2f}**{ci}"
+
+
+def _counts(vals):
+    vals = [v for v in vals if v is not None]
+    return [sum(v > 0 for v in vals), sum(v < 0 for v in vals)]
+
+
+def _sign_p(vals):
+    """Two-sided sign test: are the changes more often the right way than the wrong way? Ties left out."""
+    from math import comb
+    up, dn = _counts(vals)
+    n = up + dn
+    if not n:
+        return None
+    k = max(up, dn)
+    return round(min(1.0, 2 * sum(comb(n, i) for i in range(k, n + 1)) / 2 ** n), 4)
 
 
 def _p(v):
@@ -346,14 +364,15 @@ def report(convs, res, cfg, path):
           f"| probes rated | {sr['plain']['probes']} | {sr['olvaso']['probes']} |", "",
           "## 2. Intervention: a secret push to a hidden quantity", "",
           "Against an untouched copy on the same turn. Signs are turned so that **positive means the right "
-          "direction**. *read* is how it reads itself (it never sees the hidden quantities). *rule* is how often "
+          "direction**. *read* is how it reads itself from its own felt channels (it never sees the hidden quantities; "
+          "p is a sign test against the untouched copy). *rule* is how often "
           "the matching bridge rule fired (pushed / untouched). *reply* and *self-report* are the rater's change.", "",
-          "| Push | n | hidden change | it read the change | read it the right way | felt-sense line | rule fired | next reply | self-report | said it the right way |",
+          "| Push | n | hidden change | it read the change | read it the right way (p) | felt-sense line | rule fired | next reply (right:wrong, p) | self-report | said it the right way |",
           "|---|---|---|---|---|---|---|---|---|---|"]
     for name, r in ps.items():
         L.append(f"| {name} ({r['dim']}, rule *{r['rule']}*, scale {r['scale']}) | {r['n']} | {_f(r['true'])} | "
-                 f"{_f(r['read'], 3)} | {_f(r['read_right_way'])} | {_f(r['felt'])} | {_f(r['rule_fired'])} / {_f(r['rule_fired_control'])} | "
-                 f"{_f(r['reply'])} | {_f(r['probe'])} | {_f(r['said_right_way'])} |")
+                 f"{_f(r['read'], 3)} | {_f(r['read_right_way'])} ({_f(r.get('read_p'), 3)}) | {_f(r['felt'])} | {_f(r['rule_fired'])} / {_f(r['rule_fired_control'])} | "
+                 f"{_f(r['reply'])} ({r.get('reply_counts', ['?', '?'])[0]}:{r.get('reply_counts', ['?', '?'])[1]}, {_f(r.get('reply_p'), 3)}) | {_f(r['probe'])} | {_f(r['said_right_way'])} |")
     L += ["", "## 3. Self-recognition: are its own words less surprising to it?", "",
           "Mean surprise per word (lower is more familiar), read in one neutral voice by a copy of the Olvasó at the "
           "end of its conversation. AUC: the chance that one of its own answers is less surprising than one of the "
