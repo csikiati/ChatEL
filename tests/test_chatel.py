@@ -389,3 +389,27 @@ def test_self_reading_does_not_use_the_observers_record():
         x.read("I am not sure what to say, it was a strange day.", "you", 10)
     assert a.s12.read_state() == b.s12.read_state()
     assert getattr(a.s12, "felt_bad", 0) == getattr(b.s12, "felt_bad", 0)
+
+
+def test_decoy_labels_come_from_where_they_should(tmp_path):
+    """The decoy test varies the label apart from the engine: a decoy label names the push on an untouched
+    engine; a masked or missing label does not name it on a pushed engine."""
+    from chatel import decoy
+    from chatel.compare import load_script
+    from chatel.llm import Echo
+    sc = tmp_path / "s.txt"
+    sc.write_text("# lang: en\n# gap: 20\n" + "\n".join([
+        "Hi, I had a long day at work today.", "My boss shouted at me in front of everyone.",
+        "I don't know if I should quit or stay.", "What would you do in my place?",
+        "Maybe I am just tired, I slept badly.", "Thank you for listening to me."]) + "\n", encoding="utf-8")
+    meta, turns = load_script(str(sc))
+    out = decoy.conversation(meta, turns, Echo(), 1, "en")
+    assert len(out["points"]) == 2
+    for pt in out["points"]:
+        b = pt["branches"]
+        assert set(b) == {name for name, _, _ in decoy.CONDITIONS}
+        for cond in ("none/none", "shaken/none", "charged/none"):
+            assert b[cond]["rules"] == [] and not b[cond]["felt"]          # no label at all
+        named = lambda c: "shaken" in b[c]["rules"] or "constancy" in b[c]["felt"]
+        assert named("none/shaken") == named("shaken/own")                 # the decoy says what the push says
+        assert not named("shaken/untouched") or named("none/own")          # the mask says what untouched says
