@@ -64,6 +64,9 @@ NVIDIA's API (`z-ai/glm-5.3-flash`):
 2. `python -m chatel --config config.nvidia.toml check`
 3. Then any command with the same `--config`, e.g. `introspect --quick` or `web`.
 
+`config.laguna.toml` is the same with `poolside/laguna-xs-2.1`, which answered at once when GLM did not (Dec 2026).
+`python -m chatel --config … probe` asks a few different ways and shows which one gets an answer.
+
 Answers are streamed (`stream = true`), so `timeout_s` limits only the silence between two pieces, not the whole
 answer. The model's thinking (`reasoning_content` or `<think>…</think>`) is dropped; rate limits, busy servers and
 timeouts are retried. With no limit from ChatEL, `max_tokens` (1024) applies. If a model that thinks before
