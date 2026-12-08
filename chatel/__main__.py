@@ -40,9 +40,12 @@ def cmd_check(cfg, a):
         names = m.models()
     except llm.LLMError as ex:
         print("  not reachable:", ex)
-        print("  Is Ollama running? Try: ollama serve   (and: ollama pull " + str(c.get("model")) + ")")
+        if c["provider"] == "ollama":
+            print("  Is Ollama running? Try: ollama serve   (and: ollama pull " + str(c.get("model")) + ")")
         return 1
-    print("  models there:", ", ".join(names) or "none")
+    print("  models there:", (", ".join(names[:12]) + (f" … ({len(names)} in all)" if len(names) > 12 else "")) or "none")
+    if c["provider"] == "openai" and names and c["model"] not in names:
+        print(f"  note: {c['model']} is not in the list; the call below shows whether it works")
     if c["provider"] == "ollama" and c["model"] not in names:
         print(f"  {c['model']} is not pulled yet: ollama pull {c['model']}")
         return 1

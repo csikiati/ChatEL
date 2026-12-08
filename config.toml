@@ -1,7 +1,7 @@
 # ChatEL settings. Every run writes the settings it used into its log, so a run can be replayed.
 
 [llm]
-provider = "ollama"                     # "ollama", or "echo" (a stand-in that needs no model, for tests)
+provider = "ollama"                     # "ollama", "openai" (any OpenAI-compatible API: see config.nvidia.toml), or "echo" (a stand-in for tests)
 base_url = "http://localhost:11434"
 model = "qwen2.5:3b"
 temperature = 0.7

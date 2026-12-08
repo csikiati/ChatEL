@@ -1,0 +1,28 @@
+# ChatEL with a model on NVIDIA's API (OpenAI-compatible). Use it with --config:
+#   python -m chatel --config config.nvidia.toml check
+#   python -m chatel --config config.nvidia.toml introspect --quick
+# The API key goes in apikey.txt beside this file (one line, nothing else), or in the CHATEL_API_KEY environment
+# variable. apikey.txt is in .gitignore: it is never committed, and the key never reaches the logs.
+
+[llm]
+provider = "openai"
+base_url = "https://integrate.api.nvidia.com/v1"
+model = "z-ai/glm-5.3-flash"
+api_key_file = "apikey.txt"
+temperature = 0.5
+timeout_s = 120
+max_tokens_floor = 0                    # if answers come back empty (a model that thinks first), try 1024
+retries = 5                             # waits out rate limits (HTTP 429)
+# extra = { chat_template_kwargs = { enable_thinking = false } }   # if the model supports turning thinking off
+
+[olvaso]
+seed = 1
+language = "en"
+max_quiet_ticks = 240
+
+[log]
+folder = "runs"
+
+[bridge]
+candidates = 3
+instructions = "en"
