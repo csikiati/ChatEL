@@ -305,6 +305,14 @@ def main(argv=None):
     mp.add_argument("--out", default="reports")
     mp.add_argument("--hesitation", action="store_true", help="hesitation form acts on the body too")
     mp.add_argument("--confirm", metavar="M1_JSON", help="run the confirmation wordings, with G and the self-read of this m1 result")
+    m2p = sub.add_parser("m2", help="Phase II M2, offline: the burst loop on the rated Laguna replies")
+    m2p.add_argument("decoys", nargs="+")
+    m2p.add_argument("--quick", action="store_true")
+    m2p.add_argument("--out", default="reports")
+    tk = sub.add_parser("talk", help="Phase II: chat in bursts; the Olvasó keeps what does it good (local Ollama)")
+    tk.add_argument("--k", type=int, default=4, help="offers per burst")
+    tk.add_argument("--words", type=int, default=8, help="words per burst")
+    tk.add_argument("--bursts", type=int, default=6, help="at most this many bursts per reply")
     w = sub.add_parser("web")
     w.add_argument("--port", type=int, default=8765)
     w.add_argument("--no-browser", action="store_true")
@@ -321,6 +329,14 @@ def main(argv=None):
         return cmd_introspect(cfg, a)
     if a.cmd == "decoy":
         return cmd_decoy(cfg, a)
+    if a.cmd == "m2":
+        from . import m2
+        res, path = m2.run(a.decoys, a.out, quick=a.quick, progress=lambda m: print(m, flush=True))
+        print("written to", path)
+        return 0
+    if a.cmd == "talk":
+        from .talk import talk
+        return talk(cfg, a)
     if a.cmd == "m1":
         from . import m1
         if a.confirm:

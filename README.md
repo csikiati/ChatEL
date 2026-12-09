@@ -278,6 +278,14 @@ build and test the body that needs, offline. Settings in `[olvaso]`, all off by 
 `python -m chatel m1 reports/decoy-*.json` runs the three M1 gates on the rated Laguna replies (no LLM). Results:
 [reports/findings-20261209-m1.md](reports/findings-20261209-m1.md).
 
+### M2: speaking in bursts
+
+`python -m chatel talk` chats in the terminal with a local model through Ollama (the `[llm]` base_url and model).
+The model only continues a plain transcript; it is never told anything about the Olvasó's state. It offers a few
+continuations of up to 8 words; the Olvasó lives each through in a copy of itself and keeps the one that does it most
+good, burst by burst, or falls silent. Each line shows how many bursts it spoke, why it stopped and how long it took.
+`python -m chatel m2 reports/decoy-*.json` runs the offline bench: [reports/findings-20261209-m2.md](reports/findings-20261209-m2.md).
+
 ## Findings so far
 
 **Phase I summary: [reports/phase1-findings.md](reports/phase1-findings.md).**

@@ -32,6 +32,7 @@ class LivedOlvaso(Olvaso):
         self.u = (0.0, 0.0, 0.0, 0.0)
         self.throat = False          # True while it is speaking
         self.rewards = None          # set to a list to record the engine's own reward, tick by tick
+        self.felt_log = None         # set to a list to record its outside (x) and felt channels (y), tick by tick
 
     def feel(self, acted):
         return super().feel(1 if (acted or self.throat) else 0)
@@ -46,6 +47,8 @@ class LivedOlvaso(Olvaso):
         if self.rewards is not None:
             lr = getattr(self, "last_r", None)
             self.rewards.append(lr["r"] if lr is not None and self.belief is not None else 0.0)
+        if self.felt_log is not None and "y" in r:
+            self.felt_log.append(list(r["x"]) + list(r["y"]))     # what reaches it from outside, then what it feels
         return r
 
     def elapse(self, seconds, presence=0.05):

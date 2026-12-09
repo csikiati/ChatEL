@@ -570,3 +570,35 @@ def test_phase2_hesitation_marks():
     m = dict((e["w"] + str(e["i"]), v) for e, v in zip(evs, hesitation_marks(evs)))
     assert m["i0"] < 0 and m["i1"] < 0 and m["know3"] < 0       # trailing off, stuttering, hedging
     assert m["listening5"] == 0                                 # a short plain sentence is not wavering
+
+
+def test_phase2_burst_loop_speaks_and_knows_what_it_expected():
+    from chatel.mouth import Recorded
+    from chatel.speaker import Speaker
+    body = dict(expressive=True, contagion=0.05, meaning=False, drive=0.025, throat=True, clock="event", hesitation=True)
+    rd = Reader(3, "en", 240, body=body)
+    rd.read("I had a strange day. Can you tell me something calm?", "you", 0)
+    texts = ["I am here with you, and the evening is quiet and safe now.",
+             "I... I don't know, maybe, it is all falling apart around us.",
+             "Tell me more about the day, what made it strange for you?"]
+    age = rd.e.age
+    out = Speaker(rd, Recorded(texts, seed=1), k=3, words=6, max_bursts=3, draws=2).speak([], 5)
+    assert out["stopped"] in ("silence", "length", "mouth")
+    if out["bursts"]:
+        b = out["bursts"][0]
+        assert rd.e.age > age and out["words"] > 0
+        assert b["err_own_outside"] < min(b["err_swap_outside"])   # a different burst sounds different
+    assert rd.e.rewards is None and rd.e.felt_log is None
+
+
+def test_phase2_raw_mouth_never_sees_the_state(monkeypatch):
+    from chatel.mouth import OllamaRaw, cut
+    seen = []
+    m = OllamaRaw()
+    monkeypatch.setattr(m, "_generate", lambda prompt, seed, num_predict: seen.append(prompt) or "well, I am here. And you")
+    offers = m.propose([("you", "Hello?")], "", 2, 8, 0)
+    assert offers == ["well, I am here."]
+    assert "User: Hello?" in seen[0] and seen[0].endswith("Olvasó:")
+    for w in ("feel", "steady", "charge", "state", "inner"):
+        assert w not in seen[0].lower()
+    assert cut("one two three four five six seven eight nine", 4) == "one two three four"
