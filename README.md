@@ -117,6 +117,18 @@ a shaken Olvasó should now pick shakier replies. The coupling is small (a shaky
 the old behaviour. With the stand-in LLM, a shaken Olvasó keeps the hesitant reply 28 times out of 108 against 17
 unpushed; with `select = "calm"` the push changes nothing (31 vs 33).
 
+## The meaning sense (off by default)
+
+`[olvaso] meaning = true` lets what words mean act on the Olvasó's own dynamics, not only their form
+(`chatel/meaning.py`). Emotional words show the colour of their emotion, as a visitor's colour would; words of fear
+and unsteadiness make what it sees tremble, which unsettles it through contagion; words of trust and calm are felt as
+someone reaching toward it, and it steadies. Re-reading "I feel shaken and unsteady" now lowers its steadiness about
+0.08 more than "I feel steady and calm" (before: under 0.01). Word emotions come from the NRC Emotion Lexicon
+(research use only, not bundled): `pip install NRCLex`, or put its JSON at `resources/emolex.json`. Without it, only a
+short built-in list of steadiness words is used.
+
+It is off because it did not make the Olvasó's choice carry its state (reports/findings-20261209-meaning.md).
+
 ## How text reaches the Olvasó
 
 One word is one tick of the Olvasó. The endolexis engine is used unchanged; text is put on its existing channels:

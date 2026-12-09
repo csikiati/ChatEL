@@ -23,6 +23,7 @@ language = "en"
 max_quiet_ticks = 240
 expressive = true                       # its own words are also its visible expression (hedges show as trembling...)
 contagion = 0.05                        # endolexis stage 9: seeing trembling (its own speech too) unsettles it
+meaning = false                         # what words mean acts on it too (chatel/meaning.py; needs `pip install NRCLex` for the full lexicon)
 
 [log]
 folder = "runs"

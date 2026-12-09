@@ -13,6 +13,8 @@ import copy
 import math
 import re
 
+from endolexis.engine import ORng
+
 from .self12 import DIMS
 from .textsense import message_features
 
@@ -258,34 +260,55 @@ SELECT = "calm"     # "calm": the candidate that disturbs it least (the first de
 FELT_DIMS = ("charge", "constancy", "connection", "effort")   # what it reads of itself from its felt channels
 
 
-def fit(s12, before, after):
-    """How well a candidate carries its felt state forward: re-read as its own words, does it move the four felt
-    quantities further the way they already stand out from its usual (Gendlin's fit, as a felt shift), rather than
-    leave it as it was? 0.5 is neutral, towards 1 it carries the feeling, towards 0 it goes against it."""
+FIT_READS = 1      # re-reads of each candidate, each with its own draw of the engine's noise, averaged
+FIT_TOP = False    # True: fit only on the felt dimension that stands out most from its usual
+
+
+def push_along(s12, before, after):
+    """How far a re-reading moves the four felt quantities further the way they already stand out from its usual
+    (in its own standard deviations; positive carries the feeling, negative goes against it)."""
     tot = 0.0
-    for k in FELT_DIMS:
+    dims = FELT_DIMS
+    if FIT_TOP:
+        dims = [max(FELT_DIMS, key=lambda k: abs(before[k] - s12.mean[k]) / max(0.05, math.sqrt(s12.var[k])))]
+    for k in dims:
         sd = max(0.05, math.sqrt(s12.var[k]))
         z = max(-2.0, min(2.0, (before[k] - s12.mean[k]) / sd))
         tot += z * (after[k] - before[k]) / sd
-    return 0.5 + 0.5 * math.tanh(2 * tot)
+    return tot
+
+
+def fit(s12, before, after, drift=0.0):
+    """How well a candidate carries its felt state forward: re-read as its own words, does it move the felt
+    quantities further the way they already stand out (Gendlin's fit, as a felt shift)? drift: what would happen
+    anyway (the mean over all candidates), taken out so that recovery after a jolt, common to every candidate, does
+    not flatten them all to 0. 0.5 is neutral, towards 1 it carries the feeling, towards 0 it goes against it."""
+    return 0.5 + 0.5 * math.tanh(2 * (push_along(s12, before, after) - drift))
 
 
 def choose(reader, candidates, p, at=None, earlier=()):
     """Re-read every candidate in a copy of the Olvasó; return (index, scores). Nothing real is changed.
     earlier: its own last answers; repeating them costs."""
     before = reader.s12.read_state()
-    scores = []
+    reads = []
     for c in candidates:
-        twin = copy.deepcopy(reader)
-        twin.log_path = None
-        rec = twin.read(c, "self", at)
-        after = rec["read"]
+        afters, distress = [], 0.0
+        for r in range(max(1, FIT_READS)):
+            twin = copy.deepcopy(reader)
+            twin.log_path = None
+            if r:
+                twin.e.rng = ORng(7919 * r + len(c))
+            afters.append(twin.read(c, "self", at)["read"])
+            distress += twin.s12.felt_bad / max(1, FIT_READS)  # how bad it feels (its felt channel)
+        reads.append(({k: sum(a[k] for a in afters) / len(afters) for k in afters[0]}, distress))
+    drift = sum(push_along(reader.s12, before, a) for a, _ in reads) / len(reads)
+    scores = []
+    for c, (after, distress) in zip(candidates, reads):
         shift = math.sqrt(sum((after[k] - before[k]) ** 2 for k in DIMS) / len(DIMS))
-        distress = twin.s12.felt_bad   # how bad it feels (its felt channel), not the noise-free hidden distress
         rep = repetition(c, earlier)
         lk = leak(c)
         form = _form_fit(c, p, p.get("lang", "hu")) * (1 - rep) * (0.1 if lk > LEAK_LIMIT else 1.0)
-        fitv = fit(reader.s12, before, after)
+        fitv = fit(reader.s12, before, after, drift)
         if SELECT == "fit":     # feeling better afterwards would pull every choice back to calm, so it weighs less
             score = 0.35 * form + 0.5 * fitv + 0.15 * (1 - min(1.0, distress)) - 0.3 * rep - lk
         else:
@@ -298,8 +321,10 @@ def choose(reader, candidates, p, at=None, earlier=()):
 
 def configure(b):
     """Take the selection rule from the [bridge] section of the config."""
-    global SELECT, TONES
+    global SELECT, TONES, FIT_READS, FIT_TOP
     SELECT = b.get("select", "calm")
+    FIT_READS = int(b.get("fit_reads", 1))
+    FIT_TOP = bool(b.get("fit_top", False))
     TONES = tuple(t for t in b.get("tones", ()) if t in TONE_LINES)
 
 

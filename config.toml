@@ -13,6 +13,7 @@ language = "en"                         # "en" (Qwen 3B writes poor Hungarian); 
 max_quiet_ticks = 240                   # a pause between messages is felt as at most this many quiet ticks (1 tick = 0.25 s)
 expressive = true                       # its own words are also its visible expression (hedges show as trembling...)
 contagion = 0.05                        # endolexis stage 9: seeing trembling (its own speech too) unsettles it
+meaning = false                         # what words mean acts on it too (chatel/meaning.py; needs `pip install NRCLex` for the full lexicon)
 
 [log]
 folder = "runs"

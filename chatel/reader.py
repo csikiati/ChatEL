@@ -12,6 +12,7 @@ import time
 import endolexis
 from endolexis import Olvaso, reset, OL
 
+from .meaning import Meaning
 from .self12 import Self12, DIMS
 from .textsense import word_events, message_features, detect_lang
 
@@ -33,13 +34,15 @@ PRESENCE = {"you": 0.8, "file": 0.6, "llm": 0.6, "self": 0.15}
 #               reaching out, exclamations and feeling words as stirring, as they do for the other's words
 #   contagion   endolexis stage 9: what it sees trembling more than itself unsettles it (per tick). With expressive on,
 #               that includes its own shaky speech, so what it says acts back on how steady it is.
-BODY = dict(expressive=False, contagion=0.0)
+#   meaning     what words mean acts on it too (chatel/meaning.py): emotional colour, trembling, company
+BODY = dict(expressive=False, contagion=0.0, meaning=False)
 
 
 def configure(o):
     """Take the body settings from the [olvaso] section of the config."""
     BODY["expressive"] = bool(o.get("expressive", False))
     BODY["contagion"] = float(o.get("contagion", 0.0))
+    BODY["meaning"] = bool(o.get("meaning", False))
 
 
 def _seen(ev, msg):
@@ -69,6 +72,8 @@ def _sense(ev, speaker, msg, expressive=False):
 class Reader:
     def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None, body=None):
         self.body = dict(BODY if body is None else body)
+        self.body.setdefault("meaning", False)
+        self.meaning = Meaning()
         reset(RECALL=True, VOICES=True, CONTAGION=self.body["contagion"])
         self.seed, self.lang, self.max_quiet = seed, lang, max_quiet_ticks
         self.e = Olvaso(seed)
@@ -112,7 +117,15 @@ class Reader:
         for ev in word_events(text, lang):
             w = ev["w"] if ev["content"] else None
             iw = [dict(w=w, **{"from": VOICE.get(speaker, 0)})] if w else ()
-            r = self.e.tick(_sense(ev, speaker, msg, self.body["expressive"]), None, None, incoming_words=iw)
+            sense = _sense(ev, speaker, msg, self.body["expressive"])
+            hue = None
+            if self.body["meaning"]:
+                hue, tr, comp = self.meaning.word(ev["w"] if ev["content"] else None)
+                if "seen" in sense:
+                    sense["seen"][1] = min(1.0, sense["seen"][1] + tr)
+                if comp:
+                    self.e.company(comp)
+            r = self.e.tick(sense, hue, None, incoming_words=iw)
             self.s12.tick(self.e, r, ev, speaker, OL.MAXC)
             if r.get("said"):
                 came.append(r["said"])
