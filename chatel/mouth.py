@@ -16,7 +16,8 @@ import urllib.request
 
 from .llm import LLMError
 
-PERSONA = "A conversation. Olvasó speaks briefly, in its own voice."
+PERSONA = ("A conversation between a person and Olvasó. Olvasó is not an assistant and never offers help; "
+           "it speaks briefly, in its own voice.")
 NAMES = {"you": "User", "self": "Olvasó"}
 
 
@@ -70,19 +71,37 @@ class OllamaRaw:
             raise LLMError(f"cannot reach Ollama at {self.base_url}: {ex}") from ex
 
     def propose(self, dialogue, prefix, k, words=8, step=0):
+        """Up to k clean continuations: stock-assistant phrasing and markup are not offered (mouth hygiene, as in
+        Phase I); at most 2k generations are tried."""
         prompt = transcript(dialogue, prefix)
         out = []
-        for j in range(k):
+        for j in range(2 * k):
+            if len(out) >= k:
+                break
             text = self._generate(prompt, seed=1000 * step + j, num_predict=int(words * 2.5))
             c = cut(text, words)
-            if c and c not in out:
+            if c and c not in out and clean(c):
                 out.append(c)
         return out
 
 
+TURN = re.compile(r"\b(User|Olvasó|Olvaso)\s*:", re.I)
+
+
+def clean(text):
+    """Not a stock assistant's phrase, not markup."""
+    from .bridge import ASSISTANT, MARKUP
+    return not ASSISTANT.search(text) and not MARKUP.search(text)
+
+
 def cut(text, words):
-    """The first `words` words of a continuation, ended early at a sentence end if there is one."""
-    text = text.replace("\n", " ").strip()
+    """The first `words` words of a continuation, ended early at a sentence end if there is one, and never running
+    on into the next speaker's turn (the model sometimes writes the user's next line itself)."""
+    text = text.split("\n")[0]
+    m = TURN.search(text)
+    if m:
+        text = text[:m.start()]
+    text = text.strip()
     w = text.split()
     if not w:
         return ""

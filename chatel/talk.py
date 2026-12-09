@@ -37,5 +37,7 @@ def talk(cfg, a, inp=input, out=print):
         r = sp.speak(dialogue, time.time() - t0)
         reply = r["text"] or "…"
         dialogue.append(("self", r["text"]))
-        out(f"olvasó> {reply}    [{len(r['bursts'])} bursts, stopped by {r['stopped']}, {time.time() - t:.1f} s]")
+        secs = time.time() - t
+        rd.note(kind="reply", seconds=round(secs, 2), bursts=len(r["bursts"]), stopped=r["stopped"])
+        out(f"olvasó> {reply}    [{len(r['bursts'])} bursts, stopped by {r['stopped']}, {secs:.1f} s]")
     return 0

@@ -602,3 +602,8 @@ def test_phase2_raw_mouth_never_sees_the_state(monkeypatch):
     for w in ("feel", "steady", "charge", "state", "inner"):
         assert w not in seen[0].lower()
     assert cut("one two three four five six seven eight nine", 4) == "one two three four"
+    assert cut("I have read it. User: do you know", 8) == "I have read it."
+    assert cut("a book User: tell me", 8) == "a book"
+    monkeypatch.setattr(m, "_generate", lambda prompt, seed, num_predict:
+                        "How can I assist you today?" if seed % 2 == 0 else "Quiet here, and good.")
+    assert m.propose([("you", "Hi")], "", 2, 8, 0) == ["Quiet here, and good."]
