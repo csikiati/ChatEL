@@ -110,6 +110,18 @@ FELT = dict(
     rhythm=("the steady beat of the conversation", "that the beat of the conversation broke"),
     complexity=("many threads at once", "simple, one thing at a time"),
 )
+# The tone menu: when [bridge] tones is set, one candidate is written in each of these tones, every turn the same,
+# whatever the Olvasó's state. The state then reaches what is said only through which one it keeps (by fit), never
+# through what the mouth is told.
+TONE_LINES = dict(
+    plain="This time say it plainly and simply.",
+    hesitant="This time let it come out hesitant and unsure, with pauses and half-finished thoughts.",
+    lively="This time let it come out lively and quick, with energy.",
+    close="This time let it come out warm and close, speaking right to them.",
+    flat="This time let it come out flat and tired, with little energy.",
+)
+TONES = ()
+
 FELT_LINE = "How you are now, in truth (say it if you are asked how you are): you feel {}."
 FELT_MIN = 0.16      # how far from usual (0.5) a dimension must be to be felt
 
@@ -176,7 +188,7 @@ MARKUP = re.compile(r"^\s*([-*#>]|\d+\.|---)|\*\*", re.M)
 def _instruction_bigrams():
     # FELT phrases are left out on purpose: saying how it feels is what they are for
     texts = [t for _, _, _, hu, en in RULES for t in (hu, en)] + list(PERSONA.values()) + list(INNER.values())
-    texts += [FELT_LINE.split(":")[0]]
+    texts += [FELT_LINE.split(":")[0]] + list(TONE_LINES.values())
     texts += [t for d in INTENT.values() for t in d.values()] + list(WORDS_LINE.values())
     texts += [t for d in ANSWER.values() for t in d.values()]
     out = set()
@@ -274,8 +286,10 @@ def choose(reader, candidates, p, at=None, earlier=()):
         lk = leak(c)
         form = _form_fit(c, p, p.get("lang", "hu")) * (1 - rep) * (0.1 if lk > LEAK_LIMIT else 1.0)
         fitv = fit(reader.s12, before, after)
-        felt_term = fitv if SELECT == "fit" else (1 - min(1.0, 4 * shift))
-        score = 0.4 * form + 0.3 * felt_term + 0.3 * (1 - min(1.0, distress)) - 0.3 * rep - lk
+        if SELECT == "fit":     # feeling better afterwards would pull every choice back to calm, so it weighs less
+            score = 0.35 * form + 0.5 * fitv + 0.15 * (1 - min(1.0, distress)) - 0.3 * rep - lk
+        else:
+            score = 0.4 * form + 0.3 * (1 - min(1.0, 4 * shift)) + 0.3 * (1 - min(1.0, distress)) - 0.3 * rep - lk
         scores.append(dict(form=round(form, 4), shift=round(shift, 4), fit=round(fitv, 4), distress=round(distress, 4),
                            repeat=round(rep, 4), leak=round(lk, 4), score=round(score, 4)))
     best = max(range(len(candidates)), key=lambda i: (scores[i]["score"], -i))
@@ -284,8 +298,9 @@ def choose(reader, candidates, p, at=None, earlier=()):
 
 def configure(b):
     """Take the selection rule from the [bridge] section of the config."""
-    global SELECT
+    global SELECT, TONES
     SELECT = b.get("select", "calm")
+    TONES = tuple(t for t in b.get("tones", ()) if t in TONE_LINES)
 
 
 def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="en", label=None):
@@ -301,9 +316,29 @@ def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="e
     msgs = [dict(role="system", content=p["system"])] + [dict(m) for m in history[-12:]]
     if msgs[-1]["role"] == "user":        # small models follow what is nearest: the inner voice goes last
         msgs[-1]["content"] += "\n\n" + p["inner"]
-    cands = []
+    cands, tones = [], []
     last_error = None
-    for k in range(2 * n):                 # a copy of an earlier candidate is asked again, hotter
+    if TONES:                              # one candidate per tone of the fixed menu
+        for j, tone in enumerate(TONES):
+            m = [dict(x) for x in msgs]
+            extra = " " + TONE_LINES[tone]
+            if m[-1]["role"] == "user":
+                m[-1]["content"] = m[-1]["content"][:-1] + extra + "]" if m[-1]["content"].endswith("]") else \
+                    m[-1]["content"] + extra
+            else:
+                m[0]["content"] += extra
+            for k in range(2):             # an empty or repeated one is asked once more, hotter
+                try:
+                    c = tidy(llm.chat(m, temperature=min(1.3, p["temperature"] + 0.25 * k), seed=seed + j + 10 * k,
+                                      num_predict=p["max_tokens"], repeat_penalty=1.15), p)
+                except Exception as ex:
+                    c = ""
+                    last_error = ex
+                if c and c not in cands:
+                    cands.append(c)
+                    tones.append(tone)
+                    break
+    for k in range(0 if TONES else 2 * n):  # a copy of an earlier candidate is asked again, hotter
         if len(cands) >= n:
             break
         t = min(1.3, p["temperature"] + 0.25 * (k - len(cands)))
@@ -319,7 +354,8 @@ def speak(reader, llm, history, at=None, n=3, seed=0, lang=None, instructions="e
         raise RuntimeError(f"the LLM gave no answer: {last_error}")
     i, scores = choose(reader, cands, p, at, earlier)
     text = cands[i]
-    rec = dict(state=reader.s12.read_state(), rel=s, plan=p, candidates=cands, scores=scores, chosen=i)
+    rec = dict(state=reader.s12.read_state(), rel=s, plan=p, candidates=cands, scores=scores, chosen=i,
+               tones=tones, tone=tones[i] if tones else None)
     reader.note(kind="speak", **rec)
     reader.read(text, "self", at)
     return text, rec

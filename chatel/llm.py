@@ -169,7 +169,18 @@ class Echo:
             h = zlib.crc32(messages[-1]["content"].encode("utf-8"))
             names = ["energy", "steadiness", "closeness", "uncertainty", "mood", "curiosity"]
             return _j.dumps({k: (h >> (3 * i)) % 11 for i, k in enumerate(names)})
-        last = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "").split("\n\n[")[0]
+        full = next((m["content"] for m in reversed(messages) if m["role"] == "user"), "")
+        last = full.split("\n\n[")[0]
+        words = [w.strip(".,!?") for w in last.split() if len(w) > 3][:3] or ["here"]
+        tone = next((t for t in ("hesitant", "lively", "close", "flat", "plainly") if f"come out {t}" in full
+                     or f"say it {t}" in full), None)
+        if tone:                           # the tone menu: one shape per tone
+            w = words[0]
+            return {"hesitant": f"I... {w}? I am not sure... maybe, I do not know.",
+                    "lively": f"{w.capitalize()}! Yes, {' and '.join(words)}, all of it, right now!",
+                    "close": f"I am with you, {w}, you and me, here together.",
+                    "flat": f"{w}. Fine. Whatever.",
+                    "plainly": f"I hear {', '.join(words)}."}[tone]
         words = [w.strip(".,!?") for w in last.split() if len(w) > 3][:3]
         k = (seed or 0) % 3
         if not words:

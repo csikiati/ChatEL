@@ -19,5 +19,6 @@ folder = "runs"
 
 [bridge]
 select = "fit"                          # "fit": keep the candidate that carries its felt state forward; "calm": the least disturbing (old)
+tones = ["plain", "hesitant", "lively", "close", "flat"]   # one candidate per tone, the same every turn; [] = n samples of one prompt
 candidates = 3                          # how many answers the LLM offers; the Olvasó picks one
 instructions = "en"                     # the LLM is instructed in English ("same": in the answer's language)
