@@ -676,3 +676,25 @@ def test_voiced_offers_are_kept_with_their_voice():
     rd.read("hello, are you there?", "you", 0)
     r = Speaker(rd, mouth, k=5, max_bursts=2, draws=1).speak([("you", "hello, are you there?")], 5)
     assert all(b["voice"] in dict(VOICES) for b in r["bursts"])
+
+
+def test_chat_mouth_continues_and_relay_only_bench():
+    """The chat-API mouth asks for a continuation of the transcript and strips a name it may write back; M3 can run
+    a single arm (a first check of a new mouth) and still rate and report."""
+    from chatel.mouth import ChatMouth, VOICES
+    from chatel import m3
+
+    class FakeLLM:
+        model = "fake"
+        def chat(self, messages, temperature=None, seed=None, num_predict=None):
+            assert "Olvasó:" in messages[-1]["content"] and messages[0]["role"] == "system"
+            return f'Olvasó: I hear you, seed {seed % 7} words here.'
+    m = ChatMouth(FakeLLM(), voices=VOICES)
+    offers = m.propose([("you", "hi")], "", 5, 8, 0)
+    assert offers and not any(o.startswith("Olvasó") for o in offers) and len(m.last_voices) == len(offers)
+    convs = m3.live(m, ["emotions_en"], [1], dict(k=5, words=8, max_bursts=1, draws=1), arms=["relay"])
+    assert set(convs[0]["points"][0]["replies"]) == {"relay"}
+    m3.rate_all(convs, m3.StandInRater())
+    res = m3.analyse(convs)
+    assert list(res["arms"]) == ["relay"] and set(res["pass"]) == {"relay_sensitive"}
+    assert "| relay |" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=1))
