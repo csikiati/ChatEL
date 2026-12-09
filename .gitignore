@@ -5,6 +5,7 @@ __pycache__/
 runs/
 reports/*
 !reports/findings-*.md
+!reports/phase*-findings.md
 resources/
 apikey.txt
 *.key
