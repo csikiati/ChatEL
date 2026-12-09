@@ -698,3 +698,10 @@ def test_chat_mouth_continues_and_relay_only_bench():
     res = m3.analyse(convs)
     assert list(res["arms"]) == ["relay"] and set(res["pass"]) == {"relay_sensitive"}
     assert "| relay |" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=1))
+
+
+def test_offers_that_repeat_the_reply_are_dropped():
+    from chatel.mouth import fresh
+    p = "Between the silence that holds them. The silence that holds them."
+    assert not fresh("the silence that holds them", p)
+    assert fresh("perhaps that is where I am", p) and fresh("Yes.", p)

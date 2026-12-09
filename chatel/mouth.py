@@ -93,7 +93,7 @@ class OllamaRaw:
                 break
             text = self._generate(prompt, seed=1000 * step + j, num_predict=int(words * 2.5))
             c = cut(text, words)
-            if c and c not in out and clean(c):
+            if c and c not in out and clean(c) and fresh(c, prefix):
                 out.append(c)
         return out
 
@@ -106,7 +106,7 @@ class OllamaRaw:
             for t in range(2):
                 text = self._generate(prompt, seed=1000 * step + 10 * v + t, num_predict=int(words * 2.5))
                 c = cut(text, words)
-                if c and c not in out and clean(c, how):
+                if c and c not in out and clean(c, how) and fresh(c, prefix):
                     out.append(c)
                     names.append(name)
                     break
@@ -153,6 +153,13 @@ def clean(text, voice=None):
     said = _grams(text)
     return (not ASSISTANT.search(text) and not MARKUP.search(text) and not (said & PERSONA_GRAMS)
             and not (voice and said & _grams(voice, 2)))
+
+
+def fresh(text, prefix):
+    """Not mostly a repeat of what it has said already in this reply (a chat model asked to continue a line tends to
+    say the last phrase again: 'the silence that holds them' five times over)."""
+    g = _grams(text)
+    return not g or len(g & _grams(prefix)) <= len(g) / 2
 
 
 def cut(text, words):

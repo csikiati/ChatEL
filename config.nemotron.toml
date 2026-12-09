@@ -13,7 +13,7 @@ temperature = 0.5
 timeout_s = 120                         # longest silence while streaming, not the whole answer
 stream = true                           # like NVIDIA's sample; set false to ask for whole answers
 max_tokens = 1024                       # when ChatEL gives no limit
-max_tokens_floor = 0                    # if the rater's answers come back empty (it thinks first), set 1024
+max_tokens_floor = 1024                 # Nemotron thinks before it answers: without room its answers come back empty
 retries = 5                             # waits out rate limits (HTTP 429)
 # extra = { chat_template_kwargs = { enable_thinking = false } }   # if the model supports turning thinking off
 
