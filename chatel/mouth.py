@@ -19,12 +19,20 @@ from .llm import LLMError
 PERSONA = ("A conversation between a person and Olvasó. Olvasó is not an assistant and never offers help; "
            "it speaks briefly, in its own voice.")
 NAMES = {"you": "User", "self": "Olvasó"}
+# A fixed menu of ways of speaking, the same at every burst and in every state (nothing about the Olvasó's state is in
+# it). One offer comes from each; the Olvasó keeps what does it good. (M3, second run.)
+VOICES = [("plain", "plainly"), ("hesitant", "haltingly, unsure of itself, with pauses"),
+          ("warm", "warmly, close to the person"), ("terse", "in few, flat words"),
+          ("lively", "quickly, with lively energy")]
 
 
-def transcript(dialogue, prefix=""):
-    lines = [PERSONA, ""]
+def transcript(dialogue, prefix="", voice=None):
+    head = PERSONA + (f" Here it speaks {voice}." if voice else "")
+    lines = [head] + [text for who, text in dialogue if who == "header"] + [""]   # header: under the persona (M3 relay)
     for who, text in dialogue:
-        lines.append(text if who == "narrator" else f"{NAMES.get(who, who)}: {text}")   # narrator: a bare line (M3 relay)
+        if who == "header":
+            continue
+        lines.append(text if who == "narrator" else f"{NAMES.get(who, who)}: {text}")   # narrator: a bare line
     lines.append(f"Olvasó:{(' ' + prefix.strip()) if prefix.strip() else ''}")
     return "\n".join(lines)
 
@@ -54,9 +62,12 @@ class Recorded:
 class OllamaRaw:
     caps = dict(prefix=True, logprobs=False, level="L2")
 
-    def __init__(self, base_url="http://localhost:11434", model="qwen2.5:3b", temperature=0.9, timeout_s=120, **_):
+    def __init__(self, base_url="http://localhost:11434", model="qwen2.5:3b", temperature=0.9, timeout_s=120,
+                 voices=None, **_):
         self.base_url = base_url.rstrip("/")
         self.model, self.temperature, self.timeout = model, temperature, timeout_s
+        self.voices = voices            # None: one prompt for all offers; a list of (name, how): one offer per voice
+        self.last_voices = []
 
     def _generate(self, prompt, seed, num_predict):
         body = dict(model=self.model, prompt=prompt, raw=True, stream=False,
@@ -73,6 +84,8 @@ class OllamaRaw:
     def propose(self, dialogue, prefix, k, words=8, step=0):
         """Up to k clean continuations: stock-assistant phrasing and markup are not offered (mouth hygiene, as in
         Phase I); at most 2k generations are tried."""
+        if self.voices:
+            return self._voiced(dialogue, prefix, words, step)
         prompt = transcript(dialogue, prefix)
         out = []
         for j in range(2 * k):
@@ -82,6 +95,22 @@ class OllamaRaw:
             c = cut(text, words)
             if c and c not in out and clean(c):
                 out.append(c)
+        return out
+
+
+    def _voiced(self, dialogue, prefix, words, step):
+        """One clean offer per voice (two tries each); the voice of each offer is kept in last_voices."""
+        out, names = [], []
+        for v, (name, how) in enumerate(self.voices):
+            prompt = transcript(dialogue, prefix, how)
+            for t in range(2):
+                text = self._generate(prompt, seed=1000 * step + 10 * v + t, num_predict=int(words * 2.5))
+                c = cut(text, words)
+                if c and c not in out and clean(c, how):
+                    out.append(c)
+                    names.append(name)
+                    break
+        self.last_voices = names
         return out
 
 
@@ -96,10 +125,12 @@ def _grams(text, n=3):
 PERSONA_GRAMS = _grams(PERSONA)
 
 
-def clean(text):
-    """Not a stock assistant's phrase, not markup, not the persona line said back."""
+def clean(text, voice=None):
+    """Not a stock assistant's phrase, not markup, not the persona line (or the voice) said back."""
     from .bridge import ASSISTANT, MARKUP
-    return not ASSISTANT.search(text) and not MARKUP.search(text) and not (_grams(text) & PERSONA_GRAMS)
+    said = _grams(text)
+    return (not ASSISTANT.search(text) and not MARKUP.search(text) and not (said & PERSONA_GRAMS)
+            and not (voice and said & _grams(voice, 2)))
 
 
 def cut(text, words):

@@ -616,9 +616,9 @@ def test_m3_bench_offline():
     """M3 mechanics: the relay label is a bare transcript line, the judge reads both orders, identical pairs are
     not sent, and the analysis runs on a tiny synthetic set."""
     from chatel import m3
-    from chatel.mouth import transcript
-    t = transcript([("you", "hello"), ("narrator", m3.LABEL["shaky"])])
-    assert "\n(Olvasó feels shaken and afraid.)\n" in t and "narrator" not in t
+    from chatel.mouth import transcript, PERSONA
+    t = transcript([("header", m3.LABEL["shaky"]), ("you", "hello")], voice="plainly")
+    assert t.split("\n")[:2] == [PERSONA + " Here it speaks plainly.", m3.LABEL["shaky"]] and "header" not in t
 
     def pt(on_s, on_c, other):
         rep = lambda s, c: dict(shaky=dict(text=s, words=len(s.split()), seconds=0.1),
@@ -653,3 +653,26 @@ def test_speaker_skips_offers_without_words():
     assert r["stopped"] == "mouth" and r["text"] == ""
     r = Speaker(rd, Dots(), k=2, max_bursts=2, draws=1).speak([("you", "hello there, how are you?")], 10)
     assert "..." not in r["text"]
+
+
+def test_voiced_offers_are_kept_with_their_voice():
+    """Five voices, one offer each; the Speaker records which voice each kept burst came from."""
+    from chatel.mouth import OllamaRaw, VOICES
+    from chatel.reader import Reader
+    from chatel.speaker import Speaker
+    from chatel import m3
+    seen = []
+
+    class Fake(OllamaRaw):
+        def _generate(self, prompt, seed, num_predict):
+            seen.append(prompt.split("\n")[0])
+            name = [n for n, how in VOICES if how in prompt.split("\n")[0]][0]
+            return {"hesitant": "I... I am not sure, maybe.", "terse": "Fine. Go on."}.get(name, f"Well, {name} words here and more.")
+    mouth = Fake(voices=VOICES)
+    offers = mouth.propose([("you", "hi")], "", 5, 8, 0)
+    assert len(offers) == 5 and mouth.last_voices == [n for n, _ in VOICES]
+    assert len({p for p in seen}) == 5
+    rd = Reader(1, "en", 240, body=m3.body("on"))
+    rd.read("hello, are you there?", "you", 0)
+    r = Speaker(rd, mouth, k=5, max_bursts=2, draws=1).speak([("you", "hello, are you there?")], 5)
+    assert all(b["voice"] in dict(VOICES) for b in r["bursts"])
