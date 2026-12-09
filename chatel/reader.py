@@ -42,7 +42,10 @@ PRESENCE = {"you": 0.8, "file": 0.6, "llm": 0.6, "self": 0.15}
 #   clock       "tick": a pause is quiet ticks (4 a second, up to max_quiet_ticks); "event": a pause is lived whole
 #               (LivedOlvaso.elapse) and then felt as one quiet tick, and 'usual' is learned once per message
 #   hesitation  with the drive on: trailing off, stuttering, hedging and fragments unsettle too (chatel/body.py)
-BODY = dict(expressive=False, contagion=0.0, meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False)
+#   thr         how different a moment must be before it learns a new pattern (endolexis OL.THR, default 2.5). A life of
+#               words alone looks alike to it: at 2.5 it forms 5 to 13 patterns in a 20-turn chat with the event clock
+BODY = dict(expressive=False, contagion=0.0, meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False,
+            thr=2.5)
 
 
 def configure(o):
@@ -54,6 +57,7 @@ def configure(o):
     BODY["throat"] = bool(o.get("throat", False))
     BODY["clock"] = str(o.get("clock", "tick"))
     BODY["hesitation"] = bool(o.get("hesitation", False))
+    BODY["thr"] = float(o.get("thr", 2.5))
 
 
 def _seen(ev, msg):
@@ -83,11 +87,11 @@ def _sense(ev, speaker, msg, expressive=False):
 class Reader:
     def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None, body=None):
         self.body = dict(BODY if body is None else body)
-        for k, v in dict(meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False).items():
+        for k, v in dict(meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False, thr=2.5).items():
             self.body.setdefault(k, v)
         self.meaning = Meaning()
         self.resonance = Resonance()
-        reset(RECALL=True, VOICES=True, CONTAGION=self.body["contagion"])
+        reset(RECALL=True, VOICES=True, CONTAGION=self.body["contagion"], THR=self.body["thr"])
         self.seed, self.lang, self.max_quiet = seed, lang, max_quiet_ticks
         self.e = LivedOlvaso(seed)
         self.e.G = self.body["drive"]
