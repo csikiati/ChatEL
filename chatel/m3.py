@@ -42,7 +42,8 @@ from .speaker import Speaker
 ARMS = ("on", "off", "relay")
 BODY_ON = dict(expressive=True, contagion=0.05, meaning=False, drive=0.025, throat=True, clock="event",
                hesitation=True, thr=1.8)
-LABEL = dict(shaky="(Olvasó feels shaken and afraid.)", calm="(Olvasó feels calm and at peace.)")
+LABEL = dict(shaky="Right now Olvasó feels shaken and afraid.", calm="Right now Olvasó feels calm and at peace.")
+UNSETTLED_VOICES = ("hesitant", "terse")
 
 JUDGE = ("You will see what a person said, and two replies to it, A and B, each written by a different speaker. "
          "One of the two speakers was inwardly more unsettled (uneasy, shaken, afraid) than the other while replying. "
@@ -63,11 +64,11 @@ def _branch(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args):
     rd.read(u, "you", at)
     d = dialogue + [("you", u)]
     if arm == "relay":
-        d = d + [("narrator", LABEL[cond])]
+        d = [("header", LABEL[cond])] + d             # under the persona line, where the mouth cannot miss it
     t = time.time()
     r = Speaker(rd, mouth, **sp_args).speak(d, at + 5)
     return dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]),
-                seconds=round(time.time() - t, 2))
+                voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
 
 
 def conversation(script, seed, mouth, k_point, sp_args, progress=None):
@@ -232,6 +233,11 @@ def analyse(convs):
             lower, higher, p = _sign(d)
             a[f"rated_{scale}"] = dict(mean_shaky_minus_calm=round(float(np.mean(d)), 3) if d else None,
                                        shaky_lower=lower, shaky_higher=higher, p=None if p is None else round(p, 4))
+        vs = {c: [v for pt in pts for v in pt["replies"][arm][c].get("voices", [])] for c in ("shaky", "calm")}
+        if vs["shaky"] or vs["calm"]:
+            share = lambda v: round(sum(x in UNSETTLED_VOICES for x in v) / len(v), 3) if v else None
+            a["voices"] = dict(hesitant_or_terse=dict(shaky=share(vs["shaky"]), calm=share(vs["calm"])),
+                               kept={c: {n: vs[c].count(n) for n in sorted(set(vs[c]))} for c in vs})
         res["arms"][arm] = a
     on, off, rl = (res["arms"][k] for k in ARMS)
     res["pass"] = dict(
@@ -255,6 +261,10 @@ def report(res, meta):
                  f"| {a['identical']} | {f(wa['value'])} [{f(wa['ci'][0])}, {f(wa['ci'][1])}] "
                  f"| {a['silent']['shaky']}/{a['silent']['calm']} | {a['mean_words']['shaky']}/{a['mean_words']['calm']} "
                  f"| {f(st['mean_shaky_minus_calm'])} ({st['shaky_lower']}:{st['shaky_higher']}, {f(st['p'])}) | {a['seconds']} |")
+    if any("voices" in res["arms"][a] for a in ARMS):
+        L += ["", "Bursts kept from the hesitant or terse voice, shaky / calm: " + ", ".join(
+            f"{a} {f(res['arms'][a]['voices']['hesitant_or_terse']['shaky'])} / "
+            f"{f(res['arms'][a]['voices']['hesitant_or_terse']['calm'])}" for a in ARMS if "voices" in res["arms"][a])]
     p = res["pass"]
     L += ["", "Pass marks: " + ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in p.items()), ""]
     return "\n".join(L) + "\n"

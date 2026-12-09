@@ -209,7 +209,7 @@ def _scripts(given):
 def cmd_m3(cfg, a):
     from . import m3
     from . import llm as llm_mod
-    from .mouth import OllamaRaw, Recorded
+    from .mouth import OllamaRaw, Recorded, VOICES
     say = lambda m: print(m, flush=True)
     if a.standin:
         rater = m3.StandInRater()
@@ -230,9 +230,13 @@ def cmd_m3(cfg, a):
                  for t in load_script(f)[1]]
         mouth, mname, rname = Recorded(texts, seed=3), "recorded script lines (stand-in)", "stand-in heuristic"
     else:
-        mouth, mname, rname = OllamaRaw(**cfg["llm"]), cfg["llm"].get("model"), rcfg["llm"].get("model")
+        voices = None if a.one_voice else VOICES
+        mouth = OllamaRaw(**dict(cfg["llm"], temperature=a.temp, voices=voices))
+        mname = f"{cfg['llm'].get('model')}, {'one voice' if a.one_voice else 'five voices'}, temperature {a.temp}"
+        rname = rcfg["llm"].get("model")
     say(f"M3: {len(scripts)} scripts × {len(seeds)} seeds, mouth {mname}")
-    res, path = m3.run(mouth, rater, scripts, seeds, a.out, dict(k=a.k, words=a.words, max_bursts=a.bursts, draws=3),
+    k = a.k if a.one_voice or a.standin else len(VOICES)
+    res, path = m3.run(mouth, rater, scripts, seeds, a.out, dict(k=k, words=a.words, max_bursts=a.bursts, draws=3),
                        dict(mouth=mname, rater=rname), say)
     print("written to", path)
     print(open(path, encoding="utf-8").read())
@@ -352,7 +356,9 @@ def main(argv=None):
     m3p.add_argument("--quick", action="store_true", help="two scripts, one seed: a first look")
     m3p.add_argument("--standin", action="store_true", help="offline dry run: recorded mouth, stand-in rater")
     m3p.add_argument("--rate", metavar="M3_JSON", help="only rate and report replies already lived (if the rater failed)")
-    m3p.add_argument("--k", type=int, default=4)
+    m3p.add_argument("--one-voice", action="store_true", help="all offers from one prompt (the first M3 run)")
+    m3p.add_argument("--temp", type=float, default=1.0, help="mouth temperature for the offers")
+    m3p.add_argument("--k", type=int, default=4, help="offers per burst with --one-voice (else one per voice)")
     m3p.add_argument("--words", type=int, default=8)
     m3p.add_argument("--bursts", type=int, default=6)
     m3p.add_argument("--out", default="reports")

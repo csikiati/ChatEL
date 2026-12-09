@@ -51,7 +51,10 @@ class Speaker:
         bursts, prefix, stopped = [], "", "length"
         for b in range(self.max_bursts):
             offers = self.mouth.propose(dialogue, prefix, self.k, self.words, b)
-            offers = [o for o in offers if word_events(o, self.rd.lang if self.rd.lang != "auto" else "en")]
+            voices = list(getattr(self.mouth, "last_voices", []) or [])
+            keep = [j for j, o in enumerate(offers) if word_events(o, self.rd.lang if self.rd.lang != "auto" else "en")]
+            voices = [voices[j] for j in keep] if len(voices) == len(offers) else []
+            offers = [offers[j] for j in keep]
             if not offers:                     # nothing sayable (e.g. only '...'): it lives no moment, so it is not speech
                 stopped = "mouth"
                 break
@@ -82,6 +85,8 @@ class Speaker:
                 return round(float(np.linalg.norm(d)), 5)
             rec = dict(step=b, offers=offers, scores=[round(x, 5) for x in scores], silence=round(silence, 5),
                        pick=best)
+            if voices:
+                rec["voices"], rec["voice"] = voices, voices[best]
             for part in ("all", "outside", "felt"):
                 sfx = "" if part == "all" else "_" + part
                 rec["err_own" + sfx] = err(preds[best], heard, part)
