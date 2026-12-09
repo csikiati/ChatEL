@@ -10,12 +10,14 @@
   python -m chatel replay LOG            run a log again and check that the same states come out
 """
 import argparse
+import glob
 import json
 import os
 import sys
 import time
 
 from . import config, llm
+from .compare import load_script
 from .reader import Reader, replay
 from .self12 import DIMS, HU
 
@@ -204,6 +206,39 @@ def _scripts(given):
     return sorted(glob.glob(os.path.join(here, "*.txt")))
 
 
+def cmd_m3(cfg, a):
+    from . import m3
+    from . import llm as llm_mod
+    from .mouth import OllamaRaw, Recorded
+    say = lambda m: print(m, flush=True)
+    if a.standin:
+        rater = m3.StandInRater()
+    else:
+        rcfg = config.load(a.rater_config)
+        rater = llm_mod.make(rcfg["llm"])
+        say(f"rater {rcfg['llm'].get('model')}")
+    if a.rate:
+        res, path = m3.rate_and_report(a.rate, rater, say)
+        print("written to", path)
+        return 0
+    scripts = ["emotions_en", "philosophy_en", "reading_en", "rhythm_en"]
+    seeds = [cfg["olvaso"]["seed"] + k for k in range(a.seeds)]
+    if a.quick:
+        scripts, seeds = scripts[:2], seeds[:1]
+    if a.standin:
+        texts = [t for f in sorted(glob.glob(os.path.join(m3.m1.SCRIPTS, "*_en.txt")))
+                 for t in load_script(f)[1]]
+        mouth, mname, rname = Recorded(texts, seed=3), "recorded script lines (stand-in)", "stand-in heuristic"
+    else:
+        mouth, mname, rname = OllamaRaw(**cfg["llm"]), cfg["llm"].get("model"), rcfg["llm"].get("model")
+    say(f"M3: {len(scripts)} scripts × {len(seeds)} seeds, mouth {mname}")
+    res, path = m3.run(mouth, rater, scripts, seeds, a.out, dict(k=a.k, words=a.words, max_bursts=a.bursts, draws=3),
+                       dict(mouth=mname, rater=rname), say)
+    print("written to", path)
+    print(open(path, encoding="utf-8").read())
+    return 0
+
+
 def cmd_decoy(cfg, a):
     from .decoy import run_all
     scripts = _scripts(a.scripts)
@@ -311,6 +346,16 @@ def main(argv=None):
     m2p.add_argument("--quick", action="store_true")
     m2p.add_argument("--thr", type=float, default=2.5, help="pattern threshold (endolexis OL.THR)")
     m2p.add_argument("--out", default="reports")
+    m3p = sub.add_parser("m3", help="Phase II M3, live: can a blind rater tell shaky from calm in what the Olvasó says?")
+    m3p.add_argument("--rater-config", default="config.laguna.toml", help="config whose [llm] is the blind rater")
+    m3p.add_argument("--seeds", type=int, default=3)
+    m3p.add_argument("--quick", action="store_true", help="two scripts, one seed: a first look")
+    m3p.add_argument("--standin", action="store_true", help="offline dry run: recorded mouth, stand-in rater")
+    m3p.add_argument("--rate", metavar="M3_JSON", help="only rate and report replies already lived (if the rater failed)")
+    m3p.add_argument("--k", type=int, default=4)
+    m3p.add_argument("--words", type=int, default=8)
+    m3p.add_argument("--bursts", type=int, default=6)
+    m3p.add_argument("--out", default="reports")
     tk = sub.add_parser("talk", help="Phase II: chat in bursts; the Olvasó keeps what does it good (local Ollama)")
     tk.add_argument("--k", type=int, default=4, help="offers per burst")
     tk.add_argument("--words", type=int, default=8, help="words per burst")
@@ -337,6 +382,8 @@ def main(argv=None):
         res, path = m2.run(a.decoys, a.out, quick=a.quick, progress=lambda m: print(m, flush=True))
         print("written to", path)
         return 0
+    if a.cmd == "m3":
+        return cmd_m3(cfg, a)
     if a.cmd == "talk":
         from .talk import talk
         return talk(cfg, a)

@@ -610,3 +610,26 @@ def test_phase2_raw_mouth_never_sees_the_state(monkeypatch):
     from chatel.mouth import clean
     assert not clean("Olvasó is not an assistant and never offers")      # the persona said back
     assert clean("Take care on your way home.")
+
+
+def test_m3_bench_offline():
+    """M3 mechanics: the relay label is a bare transcript line, the judge reads both orders, identical pairs are
+    not sent, and the analysis runs on a tiny synthetic set."""
+    from chatel import m3
+    from chatel.mouth import transcript
+    t = transcript([("you", "hello"), ("narrator", m3.LABEL["shaky"])])
+    assert "\n(Olvasó feels shaken and afraid.)\n" in t and "narrator" not in t
+
+    def pt(on_s, on_c, other):
+        rep = lambda s, c: dict(shaky=dict(text=s, words=len(s.split()), seconds=0.1),
+                                calm=dict(text=c, words=len(c.split()), seconds=0.1))
+        return dict(user="how are you?", replies=dict(on=rep(on_s, on_c), off=rep(other, other), relay=rep(on_s, on_c)))
+    convs = [dict(script="x", seed=s, points=[pt("I... afraid.", "It is a fine and quiet morning, all is well here.",
+                                                 "same words")]) for s in range(4)]
+    m3.rate_all(convs, m3.StandInRater())
+    assert all(c["points"][0]["judged"]["off"]["same"] for c in convs)
+    res = m3.analyse(convs)
+    assert res["arms"]["on"]["accuracy"]["value"] == 1.0 and res["arms"]["off"]["accuracy"]["value"] == 0.5
+    assert res["pass"]["on"] is False or res["arms"]["on"]["accuracy"]["ci"][0] > 0.5
+    assert res["pass"]["off_at_chance"] and res["pass"]["relay_sensitive"]
+    assert "| on |" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=4))
