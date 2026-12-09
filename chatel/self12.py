@@ -23,7 +23,8 @@ HU = {"charge": "töltés", "constancy": "állandóság", "connection": "kapcsol
 RATE = dict(novelty=0.15, uncertainty=0.10, coherence=0.05, valence=0.08, intimacy=0.03, agency=0.04,
             rhythm=0.30, complexity=0.08)
 RECENT = 200  # content words remembered for coherence
-STAT_HORIZON = 400   # ticks: how far back 'usual' reaches
+STAT_HORIZON = 400   # ticks: how far back 'usual' reaches (tick clock)
+MSG_HORIZON = 10     # messages: how far back 'usual' reaches when it is learned once per message (event clock)
 SD_FLOOR = 0.05
 
 
@@ -36,7 +37,8 @@ def _ema(old, target, rate):
 
 
 class Self12:
-    def __init__(self):
+    def __init__(self, stats="tick"):
+        self.stats_per = stats    # "tick": 'usual' learned every tick (Phase I); "message": once per message
         self.v = dict(novelty=0.5, uncertainty=0.5, coherence=0.5, valence=0.5, intimacy=0.3, agency=0.2,
                       rhythm=0.5, complexity=0.3)
         self.h = [0.4, 0.7, 0.45, 0.15]
@@ -133,11 +135,17 @@ class Self12:
                                    RATE["complexity"])
         for k in v:
             v[k] = _clip(v[k])
-        self._stats()
+        if self.stats_per == "tick":
+            self._stats()
 
-    def _stats(self):
+    def end_message(self):
+        """After a whole message: with the event clock, this is when 'usual' is learned."""
+        if self.stats_per == "message":
+            self._stats(MSG_HORIZON)
+
+    def _stats(self, horizon=STAT_HORIZON):
         self.nstat += 1
-        a = max(1.0 / self.nstat, 1.0 / STAT_HORIZON)
+        a = max(1.0 / self.nstat, 1.0 / horizon)
         for k, x in self.read_state().items():
             d = x - self.mean[k]
             self.mean[k] += a * d

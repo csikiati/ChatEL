@@ -10,8 +10,9 @@ import os
 import time
 
 import endolexis
-from endolexis import Olvaso, reset, OL
+from endolexis import reset, OL
 
+from .body import LivedOlvaso, Resonance
 from .meaning import Meaning
 from .self12 import Self12, DIMS
 from .textsense import word_events, message_features, detect_lang
@@ -35,7 +36,12 @@ PRESENCE = {"you": 0.8, "file": 0.6, "llm": 0.6, "self": 0.15}
 #   contagion   endolexis stage 9: what it sees trembling more than itself unsettles it (per tick). With expressive on,
 #               that includes its own shaky speech, so what it says acts back on how steady it is.
 #   meaning     what words mean acts on it too (chatel/meaning.py): emotional colour, trembling, company
-BODY = dict(expressive=False, contagion=0.0, meaning=False)
+#   Phase II (chatel/body.py; all off by default, so Phase I runs replay exactly):
+#   drive       gain G of the content drive: what words mean acts on the hidden dynamics (0 = off)
+#   throat      its felt act channel is on while it speaks its own words
+#   clock       "tick": a pause is quiet ticks (4 a second, up to max_quiet_ticks); "event": a pause is lived whole
+#               (LivedOlvaso.elapse) and then felt as one quiet tick, and 'usual' is learned once per message
+BODY = dict(expressive=False, contagion=0.0, meaning=False, drive=0.0, throat=False, clock="tick")
 
 
 def configure(o):
@@ -43,6 +49,9 @@ def configure(o):
     BODY["expressive"] = bool(o.get("expressive", False))
     BODY["contagion"] = float(o.get("contagion", 0.0))
     BODY["meaning"] = bool(o.get("meaning", False))
+    BODY["drive"] = float(o.get("drive", 0.0))
+    BODY["throat"] = bool(o.get("throat", False))
+    BODY["clock"] = str(o.get("clock", "tick"))
 
 
 def _seen(ev, msg):
@@ -72,12 +81,16 @@ def _sense(ev, speaker, msg, expressive=False):
 class Reader:
     def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None, body=None):
         self.body = dict(BODY if body is None else body)
-        self.body.setdefault("meaning", False)
+        for k, v in dict(meaning=False, drive=0.0, throat=False, clock="tick").items():
+            self.body.setdefault(k, v)
         self.meaning = Meaning()
+        self.resonance = Resonance()
         reset(RECALL=True, VOICES=True, CONTAGION=self.body["contagion"])
         self.seed, self.lang, self.max_quiet = seed, lang, max_quiet_ticks
-        self.e = Olvaso(seed)
-        self.s12 = Self12()
+        self.e = LivedOlvaso(seed)
+        self.e.G = self.body["drive"]
+        self.event_clock = self.body["clock"] == "event"
+        self.s12 = Self12(stats="message" if self.event_clock else "tick")
         self.last_at = None
         self.messages = 0
         self.reply_lang = "hu" if lang == "auto" else lang   # the language of the other side, last seen
@@ -107,13 +120,18 @@ class Reader:
         quiet = 0
         if at is not None and self.last_at is not None:
             gap = max(0.0, at - self.last_at)
-            quiet = min(self.max_quiet, int(round(gap * 4)))
+            if self.event_clock:
+                self.e.elapse(gap)
+                quiet = 1 if gap > 0 else 0      # the pause, felt as one moment
+            else:
+                quiet = min(self.max_quiet, int(round(gap * 4)))
         self.quiet(quiet)
         lang = detect_lang(text, self.reply_lang) if self.lang == "auto" else self.lang
         if speaker != "self":
             self.reply_lang = lang
         msg = message_features(text, lang)
         came = []
+        self.e.throat = bool(self.body["throat"]) and speaker == "self"
         for ev in word_events(text, lang):
             w = ev["w"] if ev["content"] else None
             iw = [dict(w=w, **{"from": VOICE.get(speaker, 0)})] if w else ()
@@ -125,11 +143,18 @@ class Reader:
                     sense["seen"][1] = min(1.0, sense["seen"][1] + tr)
                 if comp:
                     self.e.company(comp)
+            if self.e.G:
+                self.e.u = self.resonance.word(ev["w"])
             r = self.e.tick(sense, hue, None, incoming_words=iw)
             self.s12.tick(self.e, r, ev, speaker, OL.MAXC)
             if r.get("said"):
                 came.append(r["said"])
+        self.e.throat = False
+        if self.e.G:
+            self.e.u = (0.0, 0.0, 0.0, 0.0)
+            self.resonance.u = [0.0, 0.0, 0.0, 0.0]
         self.s12.message(msg, gap, speaker)
+        self.s12.end_message()
         self.last_came = came
         if at is not None:
             self.last_at = at
@@ -161,6 +186,9 @@ def replay(log_path, tol=1e-6):
     st = recs[0]
     assert st["type"] == "start", "a log starts with its start record"
     rd = Reader(st["seed"], st["lang"], st["max_quiet_ticks"], body=st.get("body", dict(expressive=False, contagion=0.0)))
+    if st.get("settings", {}).get("scramble") is not None:
+        from .body import scrambled_lexicon
+        rd.resonance.scramble = scrambled_lexicon(st["settings"]["scramble"])
     bad = []
     n = 0
     for rec in recs[1:]:

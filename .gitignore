@@ -10,3 +10,4 @@ resources/
 apikey.txt
 *.key
 .env
+!reports/plan-*.md

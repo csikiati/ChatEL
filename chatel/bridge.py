@@ -296,8 +296,8 @@ def choose(reader, candidates, p, at=None, earlier=()):
         for r in range(max(1, FIT_READS)):
             twin = copy.deepcopy(reader)
             twin.log_path = None
-            if r:
-                twin.e.rng = ORng(7919 * r + len(c))
+            if r:   # the same noise draws for every candidate (common random numbers; was seeded by len(c))
+                twin.e.rng = ORng(7919 * r)
             afters.append(twin.read(c, "self", at)["read"])
             distress += twin.s12.felt_bad / max(1, FIT_READS)  # how bad it feels (its felt channel)
         reads.append(({k: sum(a[k] for a in afters) / len(afters) for k in afters[0]}, distress))
