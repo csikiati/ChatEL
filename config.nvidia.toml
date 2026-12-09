@@ -29,5 +29,6 @@ folder = "runs"
 
 [bridge]
 select = "fit"                          # "fit": keep the candidate that carries its felt state forward; "calm": the least disturbing (old)
+tones = ["plain", "hesitant", "lively", "close", "flat"]   # one candidate per tone, the same every turn; [] = n samples of one prompt
 candidates = 3
 instructions = "en"

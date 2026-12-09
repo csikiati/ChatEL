@@ -105,10 +105,17 @@ to shape what is said without any label:
   unsteady, livelier when lively) scores highest. The old rule (`select = "calm"`) kept the least disturbing one,
   which pulled every reply back toward the usual.
 
-Both are on in the shipped configs. The check is the decoy test's "engine only, no label" row: with no label at all,
+- **A fixed tone menu** (`[bridge] tones`). Three samples of one prompt turned out too alike in tone for the choice
+  to carry anything (reports/findings-20261209-fit.md). Now the mouth writes one candidate in each of a fixed set of
+  tones (plain, hesitant, lively, close, flat), the same every turn whatever the Olvasó's state, and the Olvasó keeps
+  one by fit. Its state then reaches what is said only through which one it keeps. In fit mode, feeling better
+  afterwards weighs less (0.15), since it pulls every choice back to calm.
+
+All three are on in the shipped configs. The check is the decoy test's "engine only, no label" row: with no label at all,
 a shaken Olvasó should now pick shakier replies. The coupling is small (a shaky reply moves its steadiness about
-0.04 more than a calm one), so expect a weak effect; set `select = "calm"` and `expressive = false` to get the old
-behaviour.
+0.04 more than a calm one), so expect a weak effect; set `select = "calm"`, `expressive = false` and `tones = []` to get
+the old behaviour. With the stand-in LLM, a shaken Olvasó keeps the hesitant reply 28 times out of 108 against 17
+unpushed; with `select = "calm"` the push changes nothing (31 vs 33).
 
 ## How text reaches the Olvasó
 

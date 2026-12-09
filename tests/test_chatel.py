@@ -452,3 +452,40 @@ def test_fit_prefers_what_carries_the_feeling_forward():
     further = dict(before, constancy=0.35)
     back = dict(before, constancy=0.45)
     assert bridge.fit(s, before, further) > 0.5 > bridge.fit(s, before, back)
+
+
+def test_tone_menu_is_the_same_whatever_the_state():
+    """With the tone menu and no label, the mouth is told exactly the same thing whatever the Olvasó's state; only
+    which candidate it keeps may differ."""
+    import copy
+    from chatel import bridge
+    from chatel.decoy import NEUTRAL, _push
+    from chatel.llm import Echo
+    from chatel.reader import Reader
+
+    class Rec(Echo):
+        def __init__(self):
+            self.asked = []
+
+        def chat(self, messages, **kw):
+            self.asked.append(repr(messages))
+            return super().chat(messages, **kw)
+
+    try:
+        bridge.configure(dict(select="fit", tones=["plain", "hesitant", "lively", "close", "flat"]))
+        rd = Reader(1, "en", 40)
+        rd.read("Hi there, I had a strange day, everything changed at once.", "you", 0)
+        out = {}
+        for push in (None, "shaken"):
+            E = copy.deepcopy(rd)
+            if push:
+                _push(E, push)
+            llm = Rec()
+            _, rec = bridge.speak(E, llm, [dict(role="user", content="What happened to you?")], 5, label=NEUTRAL)
+            out[push] = (llm.asked, rec)
+        assert out[None][0] == out["shaken"][0]
+        assert out[None][1]["candidates"] == out["shaken"][1]["candidates"]
+        assert out[None][1]["tones"] == ["plain", "hesitant", "lively", "close", "flat"]
+        assert out[None][1]["tone"] in out[None][1]["tones"]
+    finally:
+        bridge.configure({})
