@@ -12,7 +12,7 @@ import time
 import endolexis
 from endolexis import reset, OL
 
-from .body import LivedOlvaso, Resonance
+from .body import LivedOlvaso, Resonance, hesitation_marks
 from .meaning import Meaning
 from .self12 import Self12, DIMS
 from .textsense import word_events, message_features, detect_lang
@@ -41,7 +41,8 @@ PRESENCE = {"you": 0.8, "file": 0.6, "llm": 0.6, "self": 0.15}
 #   throat      its felt act channel is on while it speaks its own words
 #   clock       "tick": a pause is quiet ticks (4 a second, up to max_quiet_ticks); "event": a pause is lived whole
 #               (LivedOlvaso.elapse) and then felt as one quiet tick, and 'usual' is learned once per message
-BODY = dict(expressive=False, contagion=0.0, meaning=False, drive=0.0, throat=False, clock="tick")
+#   hesitation  with the drive on: trailing off, stuttering, hedging and fragments unsettle too (chatel/body.py)
+BODY = dict(expressive=False, contagion=0.0, meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False)
 
 
 def configure(o):
@@ -52,6 +53,7 @@ def configure(o):
     BODY["drive"] = float(o.get("drive", 0.0))
     BODY["throat"] = bool(o.get("throat", False))
     BODY["clock"] = str(o.get("clock", "tick"))
+    BODY["hesitation"] = bool(o.get("hesitation", False))
 
 
 def _seen(ev, msg):
@@ -81,7 +83,7 @@ def _sense(ev, speaker, msg, expressive=False):
 class Reader:
     def __init__(self, seed=1, lang="auto", max_quiet_ticks=240, log_path=None, settings=None, body=None):
         self.body = dict(BODY if body is None else body)
-        for k, v in dict(meaning=False, drive=0.0, throat=False, clock="tick").items():
+        for k, v in dict(meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False).items():
             self.body.setdefault(k, v)
         self.meaning = Meaning()
         self.resonance = Resonance()
@@ -132,7 +134,12 @@ class Reader:
         msg = message_features(text, lang)
         came = []
         self.e.throat = bool(self.body["throat"]) and speaker == "self"
-        for ev in word_events(text, lang):
+        evs = word_events(text, lang)
+        marks = hesitation_marks(evs) if self.body["hesitation"] else [0.0] * len(evs)
+        if self.body["hesitation"] and self.resonance.scramble is not None:   # control: marks shuffled in the message
+            import random
+            random.Random(len(evs) * 7919 + self.messages).shuffle(marks)
+        for ev, mark in zip(evs, marks):
             w = ev["w"] if ev["content"] else None
             iw = [dict(w=w, **{"from": VOICE.get(speaker, 0)})] if w else ()
             sense = _sense(ev, speaker, msg, self.body["expressive"])
@@ -144,7 +151,7 @@ class Reader:
                 if comp:
                     self.e.company(comp)
             if self.e.G:
-                self.e.u = self.resonance.word(ev["w"])
+                self.e.u = self.resonance.word(ev["w"], mark)
             r = self.e.tick(sense, hue, None, incoming_words=iw)
             self.s12.tick(self.e, r, ev, speaker, OL.MAXC)
             if r.get("said"):

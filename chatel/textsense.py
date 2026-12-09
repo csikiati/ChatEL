@@ -97,6 +97,7 @@ def word_events(text, lang="hu"):
             question="?" in after,
             exclaim="!" in after,
             stop=any(c in after for c in ".!?…"),
+            trail="…" in after or ".." in after,      # trailing off
             comma=any(c in after for c in ",;:"),
             uncertain=w in L["uncertain"],
             you=w in L["you"], me=w in L["me"], we=w in L["we"],

@@ -303,6 +303,7 @@ def main(argv=None):
     mp.add_argument("--draws", type=int, default=4)
     mp.add_argument("--quick", action="store_true", help="four points only: a first look")
     mp.add_argument("--out", default="reports")
+    mp.add_argument("--hesitation", action="store_true", help="hesitation form acts on the body too")
     mp.add_argument("--confirm", metavar="M1_JSON", help="run the confirmation wordings, with G and the self-read of this m1 result")
     w = sub.add_parser("web")
     w.add_argument("--port", type=int, default=8765)
@@ -325,9 +326,10 @@ def main(argv=None):
         if a.confirm:
             with open(a.confirm, encoding="utf-8") as f:
                 d = json.load(f)
-            m1.confirm(a.decoys, d["results"]["G"], d["selfread_W"], a.draws)
+            m1.confirm(a.decoys, d["results"]["G"], d["selfread_W"], a.draws, hesitation=a.hesitation)
             return 0
-        res, path = m1.run(a.decoys, a.out, a.draws, a.quick, progress=lambda m: print(m, flush=True))
+        res, path = m1.run(a.decoys, a.out, a.draws, a.quick, progress=lambda m: print(m, flush=True),
+                           hesitation=a.hesitation)
         print("written to", path)
         return 0
     if a.cmd == "compare":
