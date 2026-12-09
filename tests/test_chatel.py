@@ -568,5 +568,5 @@ def test_phase2_hesitation_marks():
     from chatel.body import hesitation_marks
     evs = word_events("I... I don't know. I'm listening.", "en")
     m = dict((e["w"] + str(e["i"]), v) for e, v in zip(evs, hesitation_marks(evs)))
-    assert m["i0"] < 0 and m["i1"] < 0 and m["know4"] < 0       # trailing off, stuttering, hedging
-    assert m["listening6"] == 0                                 # a short plain sentence is not wavering
+    assert m["i0"] < 0 and m["i1"] < 0 and m["know3"] < 0       # trailing off, stuttering, hedging
+    assert m["listening5"] == 0                                 # a short plain sentence is not wavering
