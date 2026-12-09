@@ -114,6 +114,28 @@ class OllamaRaw:
         return out
 
 
+CONTINUE = ("You continue a written conversation. Reply with only the next few words that Olvasó says, carrying on "
+            "its last line exactly where it stops (do not repeat what is already there). No quotes, no name, no "
+            "explanation, no new line.")
+
+
+class ChatMouth(OllamaRaw):
+    """A chat-API model (e.g. Laguna on NVIDIA) asked to continue the transcript (level L1: no raw mode, so the
+    continuation is asked for in words). Same offers, voices and hygiene as OllamaRaw; the state never reaches it."""
+    caps = dict(prefix=True, logprobs=False, level="L1")
+
+    def __init__(self, llm, temperature=1.0, voices=None):
+        super().__init__(temperature=temperature, voices=voices)
+        self.llm = llm
+        self.model = getattr(llm, "model", "chat")
+
+    def _generate(self, prompt, seed, num_predict):
+        out = self.llm.chat([dict(role="system", content=CONTINUE), dict(role="user", content=prompt)],
+                            temperature=self.temperature, seed=seed, num_predict=max(24, num_predict))
+        out = out.strip().strip('"').strip()
+        return re.sub(r"^(Olvasó|Olvaso)\s*:\s*", "", out)
+
+
 TURN = re.compile(r"\b(User|Olvasó|Olvaso)\s*:", re.I)
 
 
