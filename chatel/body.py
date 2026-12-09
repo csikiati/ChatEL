@@ -127,6 +127,30 @@ def word_drive(word):
     return (ch, st, 0.0, 0.0)
 
 
+# ---------- hesitation: how wavering speech is felt (weights fixed before any run on rated replies)
+# Speech that trails off, stutters or hedges unsettles, whoever speaks it. (Short sentences on their own are not
+# counted: "I'm listening." is not wavering.) Like the lexicon,
+# this is an innate susceptibility, not a reading: it only pushes steadiness.
+HESITATION = dict(trail=-0.8, stutter=-0.8, hedge=-0.5)
+_NEG_HEDGE = {("don't", "know"), ("dont", "know"), ("not", "sure"), ("no", "idea"), ("can't", "say")}
+
+
+def hesitation_marks(evs):
+    """Per word event: the steadiness push of its hesitation form (0 for none). evs: textsense.word_events."""
+    out = []
+    for k, ev in enumerate(evs):
+        m = 0.0
+        prev = evs[k - 1]["w"] if k else None
+        if ev.get("trail"):
+            m += HESITATION["trail"]
+        if prev is not None and ev["w"] == prev:
+            m += HESITATION["stutter"]
+        if ev["uncertain"] or (prev, ev["w"]) in _NEG_HEDGE:
+            m += HESITATION["hedge"]
+        out.append(max(-1.0, m))
+    return out
+
+
 class Resonance:
     """Per reader: turns each word into a drive that fades over the next words (fade per tick)."""
 
@@ -135,10 +159,11 @@ class Resonance:
         self.u = [0.0, 0.0, 0.0, 0.0]
         self.scramble = scramble     # control: a dict word -> other word, so meaning is shuffled across words
 
-    def word(self, w):
+    def word(self, w, hesitation=0.0):
         if w and self.scramble is not None:
             w = self.scramble.get(w.lower(), w)
-        d = word_drive(w)
+        d = list(word_drive(w))
+        d[1] = max(-1.0, min(1.0, d[1] + hesitation))
         self.u = [max(-1.5, min(1.5, self.fade * a + b)) for a, b in zip(self.u, d)]
         return tuple(self.u)
 
