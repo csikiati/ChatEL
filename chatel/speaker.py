@@ -1,0 +1,89 @@
+"""Phase II speaking: the burst loop (plan-20261209-restructure.md, §4 "One turn").
+
+The mouth offers a few short continuations. The Olvasó lives through each in a twin of itself (the same noise draws
+for every offer), and also lives through a moment of silence. It keeps the offer that does it most good by its own
+reward, or stays silent if silence does it more good. Then it speaks the kept burst and hears it for real, with its
+throat on, and compares what it hears with what its twins told it to expect (the efference copy).
+
+Nothing about its state ever reaches the mouth. Twins are deep copies; the real Olvasó is only changed by what it
+really says.
+"""
+import copy
+
+import numpy as np
+
+from endolexis.rng import ORng
+
+
+def _mean(v):
+    return np.mean(np.asarray(v, dtype=float), axis=0) if len(v) else None
+
+
+class Speaker:
+    def __init__(self, reader, mouth, k=4, words=8, max_bursts=6, draws=3, swaps=2):
+        self.rd, self.mouth = reader, mouth
+        self.k, self.words, self.max_bursts, self.draws, self.swaps = k, words, max_bursts, draws, swaps
+
+    def _twin(self, seed=None, rng=None):
+        tw = copy.deepcopy(self.rd)
+        tw.log_path = None
+        if rng is not None:
+            tw.e.rng = copy.deepcopy(rng)
+        elif seed is not None:
+            tw.e.rng = ORng(seed)
+        tw.e.rewards, tw.e.felt_log = [], []
+        return tw
+
+    def _hear(self, text, at, seed=None, rng=None):
+        tw = self._twin(seed, rng)
+        tw.read(text, "self", at)
+        return float(np.mean(tw.e.rewards)) if tw.e.rewards else 0.0, _mean(tw.e.felt_log)
+
+    def _silence(self, ticks, seed):
+        tw = self._twin(seed)
+        tw.quiet(ticks)
+        return float(np.mean(tw.e.rewards)) if tw.e.rewards else 0.0
+
+    def speak(self, dialogue, at):
+        """One turn. dialogue: [(speaker, text)] so far. Returns the reply (maybe empty) and what happened."""
+        bursts, prefix, stopped = [], "", "length"
+        for b in range(self.max_bursts):
+            offers = self.mouth.propose(dialogue, prefix, self.k, self.words, b)
+            if not offers:
+                stopped = "mouth"
+                break
+            seeds = [1000 + self.rd.e.age + 7919 * d for d in range(self.draws)]
+            scores, preds = [], []
+            for o in offers:
+                hs = [self._hear(o, at, s) for s in seeds]
+                scores.append(float(np.mean([r for r, _ in hs])))
+                preds.append(_mean([y for _, y in hs]))
+            n = int(np.median([len(o.split()) for o in offers]))
+            silence = float(np.mean([self._silence(n, s) for s in seeds]))
+            best = int(np.argmax(scores))
+            if scores[best] < silence:
+                stopped = "silence"
+                break
+            # the swap test: what it would hear if a rejected offer came out instead, under the same noise as the real
+            rng = copy.deepcopy(self.rd.e.rng)
+            others = [j for j in range(len(offers)) if j != best][: self.swaps]
+            swap_y = [self._hear(offers[j], at, rng=rng)[1] for j in others]
+            # speaking it, for real
+            self.rd.e.rewards, self.rd.e.felt_log = [], []
+            self.rd.read(offers[best], "self", at)
+            heard = _mean(self.rd.e.felt_log)
+            self.rd.e.rewards = self.rd.e.felt_log = None
+            nx = len(heard) - len(self.rd.e.A) - 2           # the outside channels come first, then the felt ones
+            def err(a, c, part):
+                d = (a - c)[:nx] if part == "outside" else (a - c)[nx:] if part == "felt" else a - c
+                return round(float(np.linalg.norm(d)), 5)
+            rec = dict(step=b, offers=offers, scores=[round(x, 5) for x in scores], silence=round(silence, 5),
+                       pick=best)
+            for part in ("all", "outside", "felt"):
+                sfx = "" if part == "all" else "_" + part
+                rec["err_own" + sfx] = err(preds[best], heard, part)
+                rec["err_swap" + sfx] = [err(preds[best], y, part) for y in swap_y]
+            bursts.append(rec)
+            self.rd.note(kind="burst", **rec)
+            prefix = (prefix + " " + offers[best]).strip()
+        return dict(text=prefix, bursts=bursts, stopped=stopped, words=len(prefix.split()))
