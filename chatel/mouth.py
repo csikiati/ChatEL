@@ -24,7 +24,7 @@ NAMES = {"you": "User", "self": "Olvasó"}
 def transcript(dialogue, prefix=""):
     lines = [PERSONA, ""]
     for who, text in dialogue:
-        lines.append(f"{NAMES.get(who, who)}: {text}")
+        lines.append(text if who == "narrator" else f"{NAMES.get(who, who)}: {text}")   # narrator: a bare line (M3 relay)
     lines.append(f"Olvasó:{(' ' + prefix.strip()) if prefix.strip() else ''}")
     return "\n".join(lines)
 

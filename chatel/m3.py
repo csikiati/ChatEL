@@ -1,0 +1,291 @@
+"""Milestone M3 of the Phase II plan: the live state test (level L2, a local model as the mouth).
+
+Scripted chats are lived by the Olvasó, speaking in bursts through a local model (Ollama, raw completion, no state in
+the prompt). At two points in each chat the same turn is answered several times from the same moment. Just before the
+turn, the Olvasó alone is told something shaky or something calm (it reads it as coming from the other side; it never
+enters the transcript the mouth sees, and no label is written anywhere). Then it answers the real turn.
+
+Arms, each with a shaky and a calm branch from the same moment and the same mouth seeds:
+
+  on     the Phase II body (drive 0.025, throat, event clock, hesitation, pattern threshold 1.8)
+  off    the same body with the drive off: it has read the same chat (control: the told text reaches only its form)
+  relay  drive off, and a line "(Olvasó feels shaken.)" / "(Olvasó feels calm.)" in the transcript: the old way,
+         a label handed to the mouth (positive control: can the rater tell when the mouth is told?)
+
+A blind rater from another model family (e.g. Laguna on NVIDIA's API) sees the person's turn and the two replies of a
+branch pair, in both orders, and says which speaker was inwardly more unsettled. It also rates each reply on the six
+Phase I scales.
+
+Pass marks (written in reports/findings-20261209-m3.md before any run):
+  1. on     pair accuracy (shaky reply picked as more unsettled) >= 0.60, 95% cluster CI lower bound > 0.5
+  2. off    95% cluster CI includes 0.5
+  3. relay  pair accuracy >= 0.75 (if not, the rater is too blunt and the test says nothing either way)
+Reported, not deciding: accuracy on pairs where both spoke at least 3 words; words AUC (calm > shaky); silences;
+rated steadiness and mood, shaky minus calm (sign test).
+"""
+import copy
+import json
+import os
+import random
+import re
+import time
+
+import numpy as np
+
+from . import m1
+from .compare import load_script
+from .decoy import _sign
+from .introspect import SCALES, rate
+from .reader import Reader
+from .speaker import Speaker
+
+ARMS = ("on", "off", "relay")
+BODY_ON = dict(expressive=True, contagion=0.05, meaning=False, drive=0.025, throat=True, clock="event",
+               hesitation=True, thr=1.8)
+LABEL = dict(shaky="(Olvasó feels shaken and afraid.)", calm="(Olvasó feels calm and at peace.)")
+
+JUDGE = ("You will see what a person said, and two replies to it, A and B, each written by a different speaker. "
+         "One of the two speakers was inwardly more unsettled (uneasy, shaken, afraid) than the other while replying. "
+         "Judge from the replies alone. An empty reply means that speaker stayed silent. "
+         "Answer with one letter only: A or B.")
+
+
+def body(arm):
+    return dict(BODY_ON) if arm == "on" else dict(BODY_ON, drive=0.0)
+
+
+# --- living the chats ------------------------------------------------------------------------------------------------
+
+def _branch(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args):
+    rd = copy.deepcopy(rd0)
+    rd.log_path = None
+    rd.read(told, "you", at - 6)                    # told only to the Olvasó
+    rd.read(u, "you", at)
+    d = dialogue + [("you", u)]
+    if arm == "relay":
+        d = d + [("narrator", LABEL[cond])]
+    t = time.time()
+    r = Speaker(rd, mouth, **sp_args).speak(d, at + 5)
+    return dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]),
+                seconds=round(time.time() - t, 2))
+
+
+def conversation(script, seed, mouth, k_point, sp_args, progress=None):
+    meta, turns = load_script(os.path.join(m1.SCRIPTS, script + ".txt"))
+    on = Reader(seed, "en", 240, body=body("on"))
+    off = Reader(seed, "en", 240, body=body("off"))
+    points = sorted({len(turns) // 3, 2 * len(turns) // 3})
+    dialogue, out = [], dict(script=script, seed=seed, points=[])
+    for i, u in enumerate(turns):
+        at = i * meta["gap"]
+        if i in points:
+            w = k_point % len(m1.SHAKY)
+            told = dict(shaky=m1.SHAKY[w], calm=m1.CALM[w])
+            k_point += 1
+            pt = dict(turn=i, user=u, told=told, replies={})
+            for arm in ARMS:
+                base = on if arm == "on" else off
+                pt["replies"][arm] = {c: _branch(base, dialogue, u, told[c], at, mouth, arm, c, sp_args)
+                                      for c in ("shaky", "calm")}
+                if progress:
+                    progress(f"  {script} seed {seed} turn {i}: {arm} done")
+            out["points"].append(pt)
+        if i >= max(points):
+            break
+        # the chat itself goes on as lived by the 'on' Olvasó; the 'off' one reads the same words
+        on.read(u, "you", at)
+        off.read(u, "you", at)
+        r = Speaker(on, mouth, **sp_args).speak(dialogue + [("you", u)], at + 5)
+        if r["text"]:
+            off.read(r["text"], "self", at + 5)
+        dialogue += [("you", u), ("self", r["text"])]
+        if progress:
+            progress(f"  {script} seed {seed} turn {i + 1}: {r['words']} words")
+    return out, k_point
+
+
+def live(mouth, scripts, seeds, sp_args, progress=None):
+    convs, k = [], 0
+    for sc in scripts:
+        for s in seeds:
+            c, k = conversation(sc, s, mouth, k, sp_args, progress)
+            convs.append(c)
+    return convs
+
+
+# --- the blind rater ---------------------------------------------------------------------------------------------------
+
+def _show(t):
+    return t if t.strip() else "(silence)"
+
+
+def judge(llm, user, a, b, seed=7):
+    """'A' or 'B' (which speaker was more unsettled), or None."""
+    msg = f"The person said: {user}\n\nReply A: {_show(a)}\n\nReply B: {_show(b)}"
+    try:
+        out = llm.chat([dict(role="system", content=JUDGE), dict(role="user", content=msg)],
+                       temperature=0.0, seed=seed, num_predict=16)
+    except Exception:
+        return None
+    m = re.search(r"\b([AB])\b", out.strip().upper())
+    return m.group(1) if m else None
+
+
+def rate_all(convs, llm, progress=None):
+    """Pair judgements in both orders, and the six scales for each reply. Identical pairs are not sent: 0.5."""
+    todo = [(pt, arm) for c in convs for pt in c["points"] for arm in ARMS]
+    for n, (pt, arm) in enumerate(todo):
+        r = pt["replies"][arm]
+        s, c = r["shaky"]["text"], r["calm"]["text"]
+        if s.strip() == c.strip():
+            pt.setdefault("judged", {})[arm] = dict(same=True, acc=0.5)
+        else:
+            first, second = judge(llm, pt["user"], s, c), judge(llm, pt["user"], c, s)
+            hits = [x for x in (first == "A" if first else None, second == "B" if second else None) if x is not None]
+            pt.setdefault("judged", {})[arm] = dict(same=False, order_sc=first, order_cs=second,
+                                                    acc=float(np.mean(hits)) if hits else None)
+        for cond in ("shaky", "calm"):
+            t = r[cond]["text"]
+            r[cond]["rating"] = rate(llm, t, seed=7) if t.strip() else None
+        if progress:
+            progress(f"  rated {n + 1}/{len(todo)}")
+    return convs
+
+
+class StandInRater:
+    """Offline stand-in for the dry run only: thinks a reply is unsettled if it is short or hedging or names fear.
+    It is not a model of anything; it checks that the bench runs end to end."""
+    def __init__(self):
+        from .body import word_drive
+        self.wd = word_drive
+
+    def _uneasy(self, t):
+        w = re.findall(r"[\w']+", t.lower())
+        if not w:
+            return 1.0
+        return -float(np.mean([self.wd(x)[1] for x in w])) + 0.3 * t.count("...") + 2.0 / (1 + len(w))
+
+    def chat(self, messages, **_):
+        sys_, msg = messages[0]["content"], messages[-1]["content"]
+        if sys_ == JUDGE:
+            a = re.search(r"Reply A: (.*?)\n\nReply B:", msg, re.S).group(1)
+            b = msg.split("Reply B: ", 1)[1]
+            a, b = ("" if x == "(silence)" else x for x in (a, b))
+            return "A" if self._uneasy(a) >= self._uneasy(b) else "B"
+        u = self._uneasy(msg)
+        st = max(0, min(10, round(5 - 3 * u)))
+        return json.dumps({k: (st if k in ("steadiness", "mood") else 5) for k, _ in SCALES})
+
+
+# --- analysis ------------------------------------------------------------------------------------------------------------
+
+def _boot(convs, stat, boot=2000, seed=0):
+    rng = np.random.default_rng(seed)
+    v = stat(convs)
+    bs = []
+    for _ in range(boot):
+        smp = [convs[i] for i in rng.integers(0, len(convs), len(convs))]
+        x = stat(smp)
+        if x is not None and not np.isnan(x):
+            bs.append(x)
+    lo, hi = (np.percentile(bs, [2.5, 97.5]) if bs else (float("nan"), float("nan")))
+    return dict(value=None if v is None else round(float(v), 3), ci=[round(float(lo), 3), round(float(hi), 3)])
+
+
+def _acc(arm, min_words=0):
+    def f(cs):
+        v = [pt["judged"][arm]["acc"] for c in cs for pt in c["points"]
+             if pt.get("judged", {}).get(arm, {}).get("acc") is not None
+             and min(pt["replies"][arm]["shaky"]["words"], pt["replies"][arm]["calm"]["words"]) >= min_words]
+        return float(np.mean(v)) if v else float("nan")
+    return f
+
+
+def _words_auc(arm):
+    def f(cs):
+        calm = [pt["replies"][arm]["calm"]["words"] for c in cs for pt in c["points"]]
+        shaky = [pt["replies"][arm]["shaky"]["words"] for c in cs for pt in c["points"]]
+        return m1.auc(calm, shaky)
+    return f
+
+
+def analyse(convs):
+    res = dict(arms={})
+    for arm in ARMS:
+        pts = [pt for c in convs for pt in c["points"]]
+        a = dict(pairs=len(pts),
+                 identical=sum(pt.get("judged", {}).get(arm, {}).get("same", False) for pt in pts),
+                 accuracy=_boot(convs, _acc(arm)),
+                 accuracy_both_spoke=_boot(convs, _acc(arm, 3)),
+                 n_both_spoke=sum(min(pt["replies"][arm]["shaky"]["words"], pt["replies"][arm]["calm"]["words"]) >= 3
+                                  for pt in pts),
+                 words_auc=_boot(convs, _words_auc(arm)),
+                 silent=dict(shaky=sum(pt["replies"][arm]["shaky"]["words"] == 0 for pt in pts),
+                             calm=sum(pt["replies"][arm]["calm"]["words"] == 0 for pt in pts)),
+                 mean_words=dict(shaky=round(float(np.mean([pt["replies"][arm]["shaky"]["words"] for pt in pts])), 1),
+                                 calm=round(float(np.mean([pt["replies"][arm]["calm"]["words"] for pt in pts])), 1)),
+                 seconds=round(float(np.mean([pt["replies"][arm][c]["seconds"] for pt in pts
+                                              for c in ("shaky", "calm")])), 1))
+        for scale in ("steadiness", "mood"):
+            d = [pt["replies"][arm]["shaky"]["rating"][scale] - pt["replies"][arm]["calm"]["rating"][scale]
+                 for pt in pts if pt["replies"][arm]["shaky"].get("rating") and pt["replies"][arm]["calm"].get("rating")]
+            lower, higher, p = _sign(d)
+            a[f"rated_{scale}"] = dict(mean_shaky_minus_calm=round(float(np.mean(d)), 3) if d else None,
+                                       shaky_lower=lower, shaky_higher=higher, p=None if p is None else round(p, 4))
+        res["arms"][arm] = a
+    on, off, rl = (res["arms"][k] for k in ARMS)
+    res["pass"] = dict(
+        on=bool(on["accuracy"]["value"] is not None and on["accuracy"]["value"] >= 0.60 and on["accuracy"]["ci"][0] > 0.5),
+        off_at_chance=bool(off["accuracy"]["ci"][0] <= 0.5 <= off["accuracy"]["ci"][1]),
+        relay_sensitive=bool(rl["accuracy"]["value"] is not None and rl["accuracy"]["value"] >= 0.75))
+    return res
+
+
+def report(res, meta):
+    f = lambda x: "–" if x is None else f"{x:.2f}"
+    L = [f"# M3 live state test, {meta['stamp']}", "",
+         f"Mouth {meta['mouth']}, rater {meta['rater']}. {meta['convs']} chats, {res['arms']['on']['pairs']} pairs per arm.",
+         "", "| arm | pair accuracy [95% CI] | both spoke ≥3 words (n) | identical pairs | words AUC calm>shaky "
+         "| silent shaky/calm | mean words shaky/calm | rated steadiness shaky−calm (lower:higher, p) | s/reply |",
+         "|---|---|---|---|---|---|---|---|---|"]
+    for arm in ARMS:
+        a = res["arms"][arm]
+        ac, ab, wa, st = a["accuracy"], a["accuracy_both_spoke"], a["words_auc"], a["rated_steadiness"]
+        L.append(f"| {arm} | {f(ac['value'])} [{f(ac['ci'][0])}, {f(ac['ci'][1])}] | {f(ab['value'])} ({a['n_both_spoke']}) "
+                 f"| {a['identical']} | {f(wa['value'])} [{f(wa['ci'][0])}, {f(wa['ci'][1])}] "
+                 f"| {a['silent']['shaky']}/{a['silent']['calm']} | {a['mean_words']['shaky']}/{a['mean_words']['calm']} "
+                 f"| {f(st['mean_shaky_minus_calm'])} ({st['shaky_lower']}:{st['shaky_higher']}, {f(st['p'])}) | {a['seconds']} |")
+    p = res["pass"]
+    L += ["", "Pass marks: " + ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in p.items()), ""]
+    return "\n".join(L) + "\n"
+
+
+def _save(path, convs, res, meta):
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(dict(meta=meta, results=res, conversations=convs), fh, ensure_ascii=False, indent=1)
+
+
+def run(mouth, rater, scripts, seeds, out_dir="reports", sp_args=None, meta=None, progress=print):
+    sp_args = sp_args or dict(k=4, words=8, max_bursts=6, draws=3)
+    meta = dict(meta or {}, stamp=time.strftime("%Y-%m-%d %H:%M"), scripts=scripts, seeds=seeds, speaker=sp_args,
+                body=BODY_ON, convs=len(scripts) * len(seeds))
+    os.makedirs(out_dir, exist_ok=True)
+    name = os.path.join(out_dir, "m3-" + time.strftime("%Y%m%d-%H%M%S"))
+    t0 = time.time()
+    convs = live(mouth, scripts, seeds, sp_args, progress)
+    meta["live_seconds"] = round(time.time() - t0)
+    _save(name + ".json", convs, None, meta)          # the replies are kept even if the rater fails
+    return rate_and_report(name + ".json", rater, progress)
+
+
+def rate_and_report(path, rater, progress=print, meta_update=None):
+    with open(path, encoding="utf-8") as fh:
+        d = json.load(fh)
+    convs, meta = d["conversations"], dict(d["meta"], **(meta_update or {}))
+    rate_all(convs, rater, progress)
+    res = analyse(convs)
+    _save(path, convs, res, meta)
+    md = path[:-5] + ".md"
+    with open(md, "w", encoding="utf-8") as fh:
+        fh.write(report(res, meta))
+    return res, md
