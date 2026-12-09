@@ -88,10 +88,18 @@ class OllamaRaw:
 TURN = re.compile(r"\b(User|Olvasó|Olvaso)\s*:", re.I)
 
 
+def _grams(text, n=3):
+    w = re.findall(r"[\w']+", text.lower())
+    return {tuple(w[i:i + n]) for i in range(len(w) - n + 1)}
+
+
+PERSONA_GRAMS = _grams(PERSONA)
+
+
 def clean(text):
-    """Not a stock assistant's phrase, not markup."""
+    """Not a stock assistant's phrase, not markup, not the persona line said back."""
     from .bridge import ASSISTANT, MARKUP
-    return not ASSISTANT.search(text) and not MARKUP.search(text)
+    return not ASSISTANT.search(text) and not MARKUP.search(text) and not (_grams(text) & PERSONA_GRAMS)
 
 
 def cut(text, words):

@@ -607,3 +607,6 @@ def test_phase2_raw_mouth_never_sees_the_state(monkeypatch):
     monkeypatch.setattr(m, "_generate", lambda prompt, seed, num_predict:
                         "How can I assist you today?" if seed % 2 == 0 else "Quiet here, and good.")
     assert m.propose([("you", "Hi")], "", 2, 8, 0) == ["Quiet here, and good."]
+    from chatel.mouth import clean
+    assert not clean("Olvasó is not an assistant and never offers")      # the persona said back
+    assert clean("Take care on your way home.")
