@@ -1,0 +1,35 @@
+# ChatEL with nvidia/nemotron-3.5-super-vl-120b-a12b on NVIDIA's API (OpenAI-compatible). Meant as the M3 blind rater from another
+# model family than the Laguna mouth:  python -m chatel m3 --mouth-config config.laguna.toml --rater-config config.nemotron.toml
+#   python -m chatel --config config.nemotron.toml check
+# The API key goes in apikey.txt beside this file (one line, nothing else), or in the CHATEL_API_KEY environment
+# variable. apikey.txt is in .gitignore: it is never committed, and the key never reaches the logs.
+
+[llm]
+provider = "openai"
+base_url = "https://integrate.api.nvidia.com/v1"
+model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+api_key_file = "apikey.txt"
+temperature = 0.5
+timeout_s = 120                         # longest silence while streaming, not the whole answer
+stream = true                           # like NVIDIA's sample; set false to ask for whole answers
+max_tokens = 1024                       # when ChatEL gives no limit
+max_tokens_floor = 0                    # if the rater's answers come back empty (it thinks first), set 1024
+retries = 5                             # waits out rate limits (HTTP 429)
+# extra = { chat_template_kwargs = { enable_thinking = false } }   # if the model supports turning thinking off
+
+[olvaso]
+seed = 1
+language = "en"
+max_quiet_ticks = 240
+expressive = true                       # its own words are also its visible expression (hedges show as trembling...)
+contagion = 0.05                        # endolexis stage 9: seeing trembling (its own speech too) unsettles it
+meaning = false                         # what words mean acts on it too (chatel/meaning.py; needs `pip install NRCLex` for the full lexicon)
+
+[log]
+folder = "runs"
+
+[bridge]
+select = "fit"                          # "fit": keep the candidate that carries its felt state forward; "calm": the least disturbing (old)
+tones = ["plain", "hesitant", "lively", "close", "flat"]   # one candidate per tone, the same every turn; [] = n samples of one prompt
+candidates = 3
+instructions = "en"
