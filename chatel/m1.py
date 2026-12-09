@@ -271,9 +271,32 @@ def summarize(rows, dim="steadiness", boot=2000, seed=0):
                 n_pairs=len(pc), n_convs=len(convs))
 
 
-def run(decoys, out_dir="reports", draws=4, quick=False, progress=print):
+def text_drive(text):
+    """The total steadiness push a text carries, before fading: lexicon plus hesitation (if on)."""
+    from .body import hesitation_marks, word_drive
+    from .textsense import word_events
+    evs = word_events(text, "en")
+    marks = hesitation_marks(evs) if BODY.get("hesitation") else [0.0] * len(evs)
+    return sum(max(-1.0, min(1.0, word_drive(e["w"])[1] + m)) for e, m in zip(evs, marks))
+
+
+def sensor_validity(points, dim="steadiness"):
+    """Does the body's sense see what the rater sees? Mean within-point Spearman of text_drive vs the rating."""
+    def rk(a):
+        return np.argsort(np.argsort(a, kind="stable"), kind="stable").astype(float)
+    rs = []
+    for cands in points.values():
+        x = [text_drive(t) for t, _ in cands]
+        y = [r[dim] for _, r in cands]
+        if np.std(x) > 0 and np.std(y) > 0:
+            rs.append(float(np.corrcoef(rk(x), rk(y))[0, 1]))
+    return round(float(np.mean(rs)), 3)
+
+
+def run(decoys, out_dir="reports", draws=4, quick=False, progress=print, hesitation=False):
     t0 = time.time()
-    res = dict(when=time.strftime("%Y-%m-%d %H:%M:%S"), body=BODY)
+    BODY["hesitation"] = bool(hesitation)
+    res = dict(when=time.strftime("%Y-%m-%d %H:%M:%S"), body=dict(BODY))
     progress("calibrating the gain on the calibration sentences ...")
     G, cal = calibrate()
     res["calibration"] = cal
@@ -296,6 +319,8 @@ def run(decoys, out_dir="reports", draws=4, quick=False, progress=print):
     res["gap"] = gaps
     progress(f"gate 1 gap: {gaps}")
     points = load_points(decoys)
+    res["sensor_validity"] = sensor_validity(points)
+    progress(f"sensor validity (within-point Spearman, drive vs rated steadiness): {res['sensor_validity']}")
     if quick:
         points = dict(list(sorted(points.items()))[:4])
     res["points"] = len(points)
@@ -324,9 +349,10 @@ def run(decoys, out_dir="reports", draws=4, quick=False, progress=print):
     return res, path
 
 
-def confirm(decoys, G=0.025, W=None, draws=4, progress=print):
+def confirm(decoys, G=0.025, W=None, draws=4, progress=print, hesitation=False):
     """The confirmation run: the second set of wordings, drive on and off; length, closeness and steadiness."""
     global LIVED_W
+    BODY["hesitation"] = bool(hesitation)
     LIVED_W = None if W is None else np.asarray(W)
     points = load_points(decoys)
     out = {}
