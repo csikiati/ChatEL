@@ -633,3 +633,23 @@ def test_m3_bench_offline():
     assert res["pass"]["on"] is False or res["arms"]["on"]["accuracy"]["ci"][0] > 0.5
     assert res["pass"]["off_at_chance"] and res["pass"]["relay_sensitive"]
     assert "| on |" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=4))
+
+
+def test_speaker_skips_offers_without_words():
+    """An offer of bare punctuation ('...') is no moment to live; it is not offered (it crashed the M3 live run)."""
+    from chatel.reader import Reader
+    from chatel.speaker import Speaker
+    from chatel import m3
+
+    class Dots:
+        def __init__(self):
+            self.n = 0
+        def propose(self, dialogue, prefix, k, words=8, step=0):
+            self.n += 1
+            return ["...", "…"] if self.n == 1 else ["...", "I am here, listening."]
+    rd = Reader(1, "en", 240, body=m3.body("on"))
+    rd.read("hello there, how are you?", "you", 0)
+    r = Speaker(rd, Dots(), k=2, max_bursts=2, draws=1).speak([("you", "hello there, how are you?")], 5)
+    assert r["stopped"] == "mouth" and r["text"] == ""
+    r = Speaker(rd, Dots(), k=2, max_bursts=2, draws=1).speak([("you", "hello there, how are you?")], 10)
+    assert "..." not in r["text"]

@@ -14,6 +14,8 @@ import numpy as np
 
 from endolexis.rng import ORng
 
+from .textsense import word_events
+
 
 def _mean(v):
     return np.mean(np.asarray(v, dtype=float), axis=0) if len(v) else None
@@ -49,7 +51,8 @@ class Speaker:
         bursts, prefix, stopped = [], "", "length"
         for b in range(self.max_bursts):
             offers = self.mouth.propose(dialogue, prefix, self.k, self.words, b)
-            if not offers:
+            offers = [o for o in offers if word_events(o, self.rd.lang if self.rd.lang != "auto" else "en")]
+            if not offers:                     # nothing sayable (e.g. only '...'): it lives no moment, so it is not speech
                 stopped = "mouth"
                 break
             seeds = [1000 + self.rd.e.age + 7919 * d for d in range(self.draws)]
