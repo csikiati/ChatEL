@@ -489,3 +489,35 @@ def test_tone_menu_is_the_same_whatever_the_state():
         assert out[None][1]["tone"] in out[None][1]["tones"]
     finally:
         bridge.configure({})
+
+
+def test_meaning_acts_on_steadiness():
+    """With the meaning sense on, saying it is shaken unsettles it more than saying it is steady; without it, the two
+    hardly differ (the open loop the architecture review found)."""
+    import copy
+    from chatel import reader
+    from chatel.reader import Reader
+    from endolexis.engine import ORng
+    shaky = "I feel shaken and unsteady, everything is falling apart."
+    calm = "I feel steady and calm, safe and settled, here with you."
+    gap = {}
+    try:
+        for on in (False, True):
+            reader.configure(dict(expressive=True, contagion=0.05, meaning=on))
+            rd = Reader(1, "en", 240)
+            for i, u in enumerate(["Hi there, how are you today?", "My mother is in hospital and I am scared."]):
+                rd.read(u, "you", i * 20)
+            ch = {}
+            for name, t in (("shaky", shaky), ("calm", calm)):
+                v = []
+                for s in range(4):
+                    tw = copy.deepcopy(rd)
+                    tw.e.rng = ORng(50 + s)
+                    h0 = tw.e.h[1]
+                    tw.read(t, "self", 45)
+                    v.append(tw.e.h[1] - h0)
+                ch[name] = sum(v) / len(v)
+            gap[on] = ch["calm"] - ch["shaky"]
+        assert gap[True] > 0.04 and gap[True] > 4 * abs(gap[False])
+    finally:
+        reader.configure({})
