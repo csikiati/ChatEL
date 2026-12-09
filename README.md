@@ -263,6 +263,21 @@ writes poor Hungarian.
 said it, when, the quiet before it, both 12D states, the words that came to it, its word list, its pattern count
 and the form measures of the text. LLM answers are logged as notes.
 
+## Phase II: the body (M0, M1)
+
+Phase II is planned in [reports/plan-20261209-restructure.md](reports/plan-20261209-restructure.md): no state in the
+prompt; the LLM offers, the Olvasó lives each offer through and keeps what does it good by its own reward. M0 and M1
+build and test the body that needs, offline. Settings in `[olvaso]`, all off by default (Phase I replays exactly):
+
+| Setting | What it does |
+| --- | --- |
+| `drive = 0.025` | what words mean acts on its hidden quantities (chatel/body.py: a fixed, low-dimensional susceptibility from the NRC Emotion Lexicon; needs `resources/emolex.json` or `pip install NRCLex`) |
+| `throat = true` | its felt act channel is on while it speaks, so its own speech is felt as its own |
+| `clock = "event"` | a pause is lived whole (one moment), and 'usual' is learned once per message, not over silence |
+
+`python -m chatel m1 reports/decoy-*.json` runs the three M1 gates on the rated Laguna replies (no LLM). Results:
+[reports/findings-20261209-m1.md](reports/findings-20261209-m1.md).
+
 ## Findings so far
 
 **Phase I summary: [reports/phase1-findings.md](reports/phase1-findings.md).**

@@ -521,3 +521,44 @@ def test_meaning_acts_on_steadiness():
         assert gap[True] > 0.04 and gap[True] > 4 * abs(gap[False])
     finally:
         reader.configure({})
+
+
+def test_phase2_body_off_by_default_is_phase1():
+    """With drive 0, throat off and the tick clock, the wrapped Olvasó lives exactly the Phase I life."""
+    from endolexis import Olvaso
+    a = Reader(4, "en", 240)
+    b = Reader(4, "en", 240)
+    b.e.__class__ = Olvaso          # the plain engine
+    for i, t in enumerate(["I'm scared. Everything is shaking.", "Thank you, I feel safe with you."]):
+        ra, rb = a.read(t, "you", i * 20), b.read(t, "you", i * 20)
+        assert ra["state"] == rb["state"] and ra["read"] == rb["read"]
+
+
+def test_phase2_drive_throat_and_event_clock():
+    import copy
+    from endolexis.rng import ORng
+    body = dict(expressive=True, contagion=0.05, meaning=False, drive=0.02, throat=True, clock="event")
+    rd = Reader(2, "en", 240, body=body)
+    rd.read("Hello there, how are you today?", "you", 0)
+    age = rd.e.age
+    rd.read("Fine.", "you", 60)                       # a minute's pause is one moment, not 240 ticks
+    assert rd.e.age - age == 240 + 1 + 1
+    h = {}
+    for name, text in (("shaky", "I am afraid, I tremble, I panic, I am lost."),
+                       ("steady", "I am calm, I feel safe, settled and at peace.")):
+        tw = copy.deepcopy(rd)
+        tw.e.rng = ORng(5)
+        tw.e.rewards = []
+        tw.read(text, "self", 70)
+        assert tw.e.rewards and not tw.e.throat     # its reward was recorded; the throat is off again afterwards
+        h[name] = tw.e.h[1]
+    assert h["steady"] - h["shaky"] > 0.1
+
+
+def test_phase2_throat_is_felt_while_speaking():
+    body = dict(expressive=True, contagion=0.0, meaning=False, drive=0.0, throat=True, clock="event")
+    rd = Reader(3, "en", 240, body=body)
+    rd.s12.trace = []
+    rd.read("one two three four five six", "self", 0)
+    throat = [f[7] for f, _ in rd.s12.trace]          # smoothed felt act channel
+    assert throat[-1] > 0.3

@@ -10,6 +10,7 @@
   python -m chatel replay LOG            run a log again and check that the same states come out
 """
 import argparse
+import json
 import os
 import sys
 import time
@@ -297,6 +298,12 @@ def main(argv=None):
     dp.add_argument("--seeds", type=int, default=3)
     dp.add_argument("--quick", action="store_true", help="two scripts, one seed: a first look")
     dp.add_argument("--out", default="reports")
+    mp = sub.add_parser("m1", help="Phase II M1, offline: does what is said reach its body, and its choice?")
+    mp.add_argument("decoys", nargs="+", help="decoy-*.json reports with rated Laguna replies")
+    mp.add_argument("--draws", type=int, default=4)
+    mp.add_argument("--quick", action="store_true", help="four points only: a first look")
+    mp.add_argument("--out", default="reports")
+    mp.add_argument("--confirm", metavar="M1_JSON", help="run the confirmation wordings, with G and the self-read of this m1 result")
     w = sub.add_parser("web")
     w.add_argument("--port", type=int, default=8765)
     w.add_argument("--no-browser", action="store_true")
@@ -313,6 +320,16 @@ def main(argv=None):
         return cmd_introspect(cfg, a)
     if a.cmd == "decoy":
         return cmd_decoy(cfg, a)
+    if a.cmd == "m1":
+        from . import m1
+        if a.confirm:
+            with open(a.confirm, encoding="utf-8") as f:
+                d = json.load(f)
+            m1.confirm(a.decoys, d["results"]["G"], d["selfread_W"], a.draws)
+            return 0
+        res, path = m1.run(a.decoys, a.out, a.draws, a.quick, progress=lambda m: print(m, flush=True))
+        print("written to", path)
+        return 0
     if a.cmd == "compare":
         return cmd_compare(cfg, a)
     if a.cmd == "fitread":
