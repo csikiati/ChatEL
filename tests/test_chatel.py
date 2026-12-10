@@ -705,3 +705,15 @@ def test_offers_that_repeat_the_reply_are_dropped():
     p = "Between the silence that holds them. The silence that holds them."
     assert not fresh("the silence that holds them", p)
     assert fresh("perhaps that is where I am", p) and fresh("Yes.", p)
+
+
+def test_m3_sign_labels_and_meta_offers():
+    from chatel import m3
+    from chatel.mouth import clean
+    assert not clean("Of course. Here's how Olvasó continues:") and clean("the hush between heartbeats")
+    rep = lambda st: dict(text="some words here", words=3, seconds=0.1,
+                          rating=dict(steadiness=st, mood=st, energy=.5, closeness=.5, uncertainty=.5, curiosity=.5))
+    convs = [dict(script="x", seed=s, points=[dict(user="u", judged={a: dict(same=False, acc=1.0) for a in m3.ARMS},
+             replies={a: dict(shaky=rep(.2), calm=rep(.8)) for a in m3.ARMS})]) for s in range(3)]
+    r = m3.analyse(convs)["arms"]["on"]["rated_steadiness"]
+    assert r["shaky_lower"] == 3 and r["shaky_higher"] == 0
