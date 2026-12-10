@@ -222,7 +222,8 @@ def cmd_m3(cfg, a):
         print("written to", path)
         return 0
     scripts = ["emotions_en", "philosophy_en", "reading_en", "rhythm_en"]
-    seeds = [cfg["olvaso"]["seed"] + k for k in range(a.seeds)]
+    s0 = a.first_seed if a.first_seed is not None else cfg["olvaso"]["seed"]
+    seeds = [s0 + k for k in range(a.seeds)]
     if a.quick:
         scripts, seeds = scripts[:2], seeds[:1]
     if a.standin:
@@ -360,6 +361,7 @@ def main(argv=None):
     m3p = sub.add_parser("m3", help="Phase II M3, live: can a blind rater tell shaky from calm in what the Olvasó says?")
     m3p.add_argument("--rater-config", default="config.laguna.toml", help="config whose [llm] is the blind rater")
     m3p.add_argument("--seeds", type=int, default=3)
+    m3p.add_argument("--first-seed", type=int, help="first seed (default: [olvaso] seed); the confirmation run uses 4")
     m3p.add_argument("--quick", action="store_true", help="two scripts, one seed: a first look")
     m3p.add_argument("--standin", action="store_true", help="offline dry run: recorded mouth, stand-in rater")
     m3p.add_argument("--rate", metavar="M3_JSON", help="only rate and report replies already lived (if the rater failed)")

@@ -249,7 +249,12 @@ def analyse(convs):
     if "on" in A:
         v = A["on"]["accuracy"]
         res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] > 0.5)
+    if "on" in A:                                     # the confirmation run's primary measure (written down first)
+        m = A["on"]["rated_mood"]
+        res["pass"]["mood_on"] = bool(m["p"] is not None and m["p"] < 0.05 and m["shaky_lower"] > m["shaky_higher"])
     if "off" in A:
+        m = A["off"]["rated_mood"]
+        res["pass"]["mood_off_null"] = bool(m["p"] is None or m["p"] >= 0.05)
         res["pass"]["off_at_chance"] = bool(A["off"]["accuracy"]["ci"][0] <= 0.5 <= A["off"]["accuracy"]["ci"][1])
     if "relay" in A:
         res["pass"]["relay_sensitive"] = bool(A["relay"]["accuracy"]["value"] is not None
