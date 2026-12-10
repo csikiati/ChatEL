@@ -776,3 +776,31 @@ def test_m3_big_run_points_and_no_pairs():
     assert not any(calls) and len(calls) == 3 * 2 * 2 * 2   # replicate 0 reuses the branch's rating: one call each for the rest
     p = m3.analyse(convs)["pass"]
     assert "on_ease" in p and "off_ease_null" in p
+
+
+def test_steered_mouth_gets_only_a_scalar_and_m3_steer_arms():
+    """The steered mouth's backend sees the transcript (no state words) and one number; 'fixed' pushes +/- the
+    multiplier by the told condition, 'steer' by the Olvasó's own self-read (bounded), other arms not at all."""
+    from chatel import m3
+    from chatel.mouth import VOICES
+    from chatel.steer import SteeredMouth, state_scalar
+    calls = []
+
+    class StubBackend:
+        name = "stub"
+        def generate(self, prompt, seed, num_predict, temperature, scale):
+            assert "feels" not in prompt and "shaken" not in prompt
+            calls.append(scale)
+            return ("I... I am not sure, " if scale > 0 else "Yes, I am here, ") + f"number {seed % 97} now."
+    m = SteeredMouth(StubBackend(), multiplier=4.0, voices=VOICES)
+    convs = m3.live(m, ["emotions_en"], [1], dict(k=5, words=8, max_bursts=1, draws=1), arms=["fixed", "steer", "on"])
+    pt = convs[0]["points"][0]["replies"]
+    assert pt["fixed"]["shaky"]["steer"] == [4.0] and pt["fixed"]["calm"]["steer"] == [-4.0]
+    assert all(-4.0 <= x <= 4.0 for c in ("shaky", "calm") for x in pt["steer"][c]["steer"])
+    assert all(x == 0.0 for c in ("shaky", "calm") for x in pt["on"][c]["steer"]) and m.mode == "none"
+    rd = Reader(1, "en", 240, body=m3.body("steer"))
+    rd.read("hello there, how are you", "you", 0)
+    assert -1.0 <= state_scalar(rd) <= 1.0
+    m3.rate_all(convs, m3.StandInRater())
+    res = m3.analyse(convs)
+    assert {"fixed_ease", "steer_ease"} <= set(res["pass"]) and "mean_steer" in res["arms"]["steer"]

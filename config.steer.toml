@@ -1,0 +1,11 @@
+# The steered mouth (Phase II, vector level): a local Hugging Face model, run on your own GPU.
+# Needs:  pip install torch --index-url https://download.pytorch.org/whl/cu121   then   pip install transformers accelerate
+# First run downloads the model (~3 GB for 1.5B) into your Hugging Face cache.
+
+[steer]
+model = "Qwen/Qwen2.5-1.5B-Instruct"    # fits a 4 GB GPU in float16; "Qwen/Qwen2.5-0.5B-Instruct" if it runs out of memory
+# layer = 14                            # default: the middle layer
+multiplier = 4.0                        # how hard the state pushes; pick it with  python -m chatel steer  first
+dim = "constancy"                       # which of its own self-read quantities steers
+dtype = "auto"                          # float16 on the GPU, float32 on the CPU
+cache = "runs"                          # where the computed direction is kept

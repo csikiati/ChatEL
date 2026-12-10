@@ -39,7 +39,9 @@ from .introspect import SCALES, rate
 from .reader import Reader
 from .speaker import Speaker
 
-ARMS = ("on", "off", "relay")
+ARMS = ("on", "off", "relay", "steer", "fixed")
+STEER_MODE = dict(steer="self")      # fixed: the told condition itself; any other arm: unsteered
+ON_BODY = ("on", "steer", "fixed")
 BODY_ON = dict(expressive=True, contagion=0.05, meaning=False, drive=0.025, throat=True, clock="event",
                hesitation=True, thr=1.8)
 LABEL = dict(shaky="Right now Olvasó feels shaken and afraid.", calm="Right now Olvasó feels calm and at peace.")
@@ -52,7 +54,7 @@ JUDGE = ("You will see what a person said, and two replies to it, A and B, each 
 
 
 def body(arm):
-    return dict(BODY_ON) if arm == "on" else dict(BODY_ON, drive=0.0)
+    return dict(BODY_ON) if arm in ON_BODY else dict(BODY_ON, drive=0.0)
 
 
 # --- living the chats ------------------------------------------------------------------------------------------------
@@ -79,13 +81,20 @@ def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
     old = getattr(mouth, "seed_offset", 0)
     if rep:
         mouth.seed_offset = 100000 * rep
+    if hasattr(mouth, "mode"):
+        mouth.mode = cond if arm == "fixed" else STEER_MODE.get(arm, "none")
     try:
         r = Speaker(rd, mouth, **sp_args).speak(d, at + 5)
     finally:
         if hasattr(mouth, "seed_offset"):
             mouth.seed_offset = old
-    return dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]),
-                voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
+        if hasattr(mouth, "mode"):
+            mouth.mode = "none"
+    out = dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]),
+               voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
+    if hasattr(mouth, "last_scale"):                  # how hard each burst was steered (silent: the first try)
+        out["steer"] = [b["steer"] for b in r["bursts"]] or [mouth.last_scale]
+    return out
 
 
 def point_turns(n_turns, k=2):
@@ -111,7 +120,7 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
             k_point += 1
             pt = dict(turn=i, user=u, told=told, replies={})
             for arm in arms:
-                base = on if arm == "on" else off
+                base = on if arm in ON_BODY else off
                 pt["replies"][arm] = {c: _branch(base, dialogue, u, told[c], at, mouth, arm, c, sp_args, reps)
                                       for c in ("shaky", "calm")}
                 if progress:
@@ -353,6 +362,14 @@ def analyse(convs):
         res["pass"]["off_ease_null"] = bool("ease" not in A["off"] or A["off"]["ease"]["ci"][1] >= 0)
     if "relay" in A:                                   # the measurement bench's pass mark (written down first)
         res["pass"]["relay_ease"] = bool("ease" in A["relay"] and A["relay"]["ease"]["ci"][1] < 0)
+    if "fixed" in A:                                   # the steering run's pass marks (findings-20261210-steer.md)
+        res["pass"]["fixed_ease"] = bool("ease" in A["fixed"] and A["fixed"]["ease"]["ci"][1] < 0)
+    if "steer" in A:
+        res["pass"]["steer_ease"] = bool("ease" in A["steer"] and A["steer"]["ease"]["ci"][1] < 0)
+        sc = {c: [x for c_ in convs for pt in c_["points"] for x in pt["replies"]["steer"][c].get("steer", [])]
+              for c in ("shaky", "calm")}
+        if sc["shaky"] and sc["calm"]:
+            A["steer"]["mean_steer"] = {c: round(float(np.mean(v)), 3) for c, v in sc.items()}
     if "on" in A:
         v = A["on"]["accuracy"]
         res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] > 0.5)

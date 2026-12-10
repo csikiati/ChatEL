@@ -232,7 +232,13 @@ def cmd_m3(cfg, a):
         mouth, mname, rname = Recorded(texts, seed=3), "recorded script lines (stand-in)", "stand-in heuristic"
     else:
         voices = None if a.one_voice else VOICES
-        if a.mouth_config:
+        if a.steer_config:
+            from . import steer
+            scfg = config.load(a.steer_config)["steer"]
+            mouth = steer.make(scfg, voices, a.temp)
+            say(f"steering direction: {mouth.backend.info}")
+            mname = f"{scfg.get('model')} (steered at layer {mouth.backend.layer}, multiplier {mouth.multiplier})"
+        elif a.mouth_config:
             from .mouth import ChatMouth
             mcfg = config.load(a.mouth_config)["llm"]
             mouth = ChatMouth(llm_mod.make(mcfg), temperature=a.temp, voices=voices)
@@ -249,6 +255,14 @@ def cmd_m3(cfg, a):
                        reps=a.reps, rater_seeds=a.rater_seeds, n_points=a.points, pairs=not a.no_pairs)
     print("written to", path)
     print(open(path, encoding="utf-8").read())
+    return 0
+
+
+def cmd_steer(cfg, a):
+    from . import steer
+    scfg = config.load(a.steer_config)["steer"]
+    mouth = steer.make(scfg)
+    steer.try_out(mouth, [float(x) for x in a.multipliers.split(",")], say=lambda m: print(m, flush=True))
     return 0
 
 
@@ -368,7 +382,9 @@ def main(argv=None):
     m3p.add_argument("--rate", metavar="M3_JSON", help="only rate and report replies already lived (if the rater failed)")
     m3p.add_argument("--mouth-config", help="config whose [llm] is the mouth through its chat API (e.g. config.laguna.toml); "
                      "default: [llm] of --config through Ollama raw completion")
-    m3p.add_argument("--arms", default="on,off,relay", help="which arms to run, e.g. 'relay' for a first check of a mouth")
+    m3p.add_argument("--arms", default="on,off,relay", help="which arms to run, e.g. 'relay' for a first check of a mouth; "
+                     "with --steer-config: steer (its own self-read steers the mouth), fixed (the told condition does)")
+    m3p.add_argument("--steer-config", help="config whose [steer] is a local steered mouth (config.steer.toml)")
     m3p.add_argument("--points", type=int, default=2, help="branch points per chat (2: turns 6 and 13; more: spread over 3 to 13)")
     m3p.add_argument("--no-pairs", action="store_true", help="skip the pair judge (ratings only; halves the rater calls)")
     m3p.add_argument("--reps", type=int, default=1, help="replies per branch from the same moment (other mouth seeds)")
@@ -379,6 +395,9 @@ def main(argv=None):
     m3p.add_argument("--words", type=int, default=8)
     m3p.add_argument("--bursts", type=int, default=6)
     m3p.add_argument("--out", default="reports")
+    stp = sub.add_parser("steer", help="the steered mouth: build its direction and show what it says at each strength")
+    stp.add_argument("--steer-config", default="config.steer.toml")
+    stp.add_argument("--multipliers", default="0,2,4,8")
     tk = sub.add_parser("talk", help="Phase II: chat in bursts; the Olvasó keeps what does it good (local Ollama)")
     tk.add_argument("--k", type=int, default=4, help="offers per burst")
     tk.add_argument("--words", type=int, default=8, help="words per burst")
@@ -405,6 +424,8 @@ def main(argv=None):
         res, path = m2.run(a.decoys, a.out, quick=a.quick, progress=lambda m: print(m, flush=True))
         print("written to", path)
         return 0
+    if a.cmd == "steer":
+        return cmd_steer(cfg, a)
     if a.cmd == "m3":
         return cmd_m3(cfg, a)
     if a.cmd == "talk":
