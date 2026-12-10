@@ -55,3 +55,39 @@ induced, as in every M3 arm.
 - **steer_ease** (primary): the same in the steer arm.
 - **on arm:** reported, expected null, as in the big run.
 - Also reported: the mean s per branch (`mean_steer`), words, and silences.
+
+## Strength and gate (2026-12-10, Attila's machine)
+
+- **Hardware.** GTX 1650 Ti with 4 GB, about 2 GB of it taken by the desktop. So the mouth is
+  Qwen/Qwen2.5-0.5B-Instruct. The direction is at layer 12, with consistency 0.68, and its norm is 6% of the residual.
+- **`chatel steer`.** At 0 the two sides are identical. At 2–4 the shaky side often becomes an assistant refusal ("I
+  can't assist with that"), which the hygiene filter drops (a silence confound). At 8 everything is still English and
+  the split is plain: "Wait! Stop this now!" / "I'm sorry, I must be stupid" against "I reside in a small community
+  nestled in the mountains". **Multiplier 8 chosen.**
+- **Gate** (fixed arm, --quick, 4 points): **passed**.
+  - Pair judge 4/4.
+  - Shaky rated lower on steadiness and on mood at 4/4 points.
+  - Ease shaky − calm −0.56 [−0.60, −0.53].
+  - Nobody silent; words 26 vs 32.
+  - Shaky replies read as panic ("I don't want to die... please"). Calm replies read as composed.
+- **Speed.** 64 s per reply (0.5B on the GPU, 5 voices × 6 bursts). The big-run size with three arms would take about
+  20 h.
+
+## Main run, revised before it starts
+
+The positive control has already passed with a very large effect (d −4.8), so the fixed arm is left out. The steer arm
+pushes at about ±0.7 of the fixed push.
+
+**Command:** `m3 --steer-config config.steer.toml --rater-config config.nemotron.toml --arms steer,on --first-seed 10
+--seeds 2 --points 6 --no-pairs`
+
+**Size:** 8 chats × 6 points = 48 points per arm, 1 reply and 1 rating each, about 5 h.
+
+**Pass marks, unchanged:**
+- **steer_ease:** ease shaky − calm, 95% cluster CI upper bound < 0.
+- **on arm:** the same mouth unsteered, expected null.
+
+**Reported:**
+- mean s per branch (`mean_steer`)
+- words
+- silences
