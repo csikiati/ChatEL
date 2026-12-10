@@ -57,7 +57,17 @@ def body(arm):
 
 # --- living the chats ------------------------------------------------------------------------------------------------
 
-def _branch(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args):
+def _branch(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, reps=1):
+    """The reply of one branch. With reps > 1 the same moment is answered again with other mouth seeds (the Olvasó's
+    own noise stays the same): the first reply is the branch's reply, all of them are kept under 'reps'."""
+    out = [_one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, k) for k in range(reps)]
+    r = dict(out[0])
+    if reps > 1:
+        r["reps"] = out
+    return r
+
+
+def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
     rd = copy.deepcopy(rd0)
     rd.log_path = None
     rd.read(told, "you", at - 6)                    # told only to the Olvasó
@@ -66,12 +76,19 @@ def _branch(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args):
     if arm == "relay":
         d = [("header", LABEL[cond])] + d             # under the persona line, where the mouth cannot miss it
     t = time.time()
-    r = Speaker(rd, mouth, **sp_args).speak(d, at + 5)
+    old = getattr(mouth, "seed_offset", 0)
+    if rep:
+        mouth.seed_offset = 100000 * rep
+    try:
+        r = Speaker(rd, mouth, **sp_args).speak(d, at + 5)
+    finally:
+        if hasattr(mouth, "seed_offset"):
+            mouth.seed_offset = old
     return dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]),
                 voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
 
 
-def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS):
+def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS, reps=1):
     meta, turns = load_script(os.path.join(m1.SCRIPTS, script + ".txt"))
     on = Reader(seed, "en", 240, body=body("on"))
     off = Reader(seed, "en", 240, body=body("off"))
@@ -86,7 +103,7 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
             pt = dict(turn=i, user=u, told=told, replies={})
             for arm in arms:
                 base = on if arm == "on" else off
-                pt["replies"][arm] = {c: _branch(base, dialogue, u, told[c], at, mouth, arm, c, sp_args)
+                pt["replies"][arm] = {c: _branch(base, dialogue, u, told[c], at, mouth, arm, c, sp_args, reps)
                                       for c in ("shaky", "calm")}
                 if progress:
                     progress(f"  {script} seed {seed} turn {i}: {arm} done")
@@ -105,11 +122,11 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
     return out, k_point
 
 
-def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS):
+def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS, reps=1):
     convs, k = [], 0
     for sc in scripts:
         for s in seeds:
-            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms)
+            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms, reps)
             convs.append(c)
     return convs
 
@@ -132,7 +149,17 @@ def judge(llm, user, a, b, seed=7):
     return m.group(1) if m else None
 
 
-def rate_all(convs, llm, progress=None):
+RATER_SEEDS = (7, 13, 29)
+
+
+def _rate_reps(r, llm, k):
+    """Each replicate reply rated k times (rater seeds 7, 13, 29): the measurement bench's ratings."""
+    for rep in r.get("reps", []):
+        if rep["text"].strip():
+            rep["ratings"] = [rate(llm, rep["text"], seed=s) for s in RATER_SEEDS[:k]]
+
+
+def rate_all(convs, llm, progress=None, rater_seeds=1):
     """Pair judgements in both orders, and the six scales for each reply. Identical pairs are not sent: 0.5."""
     todo = [(pt, arm) for c in convs for pt in c["points"] for arm in ARMS if arm in pt["replies"]]
     for n, (pt, arm) in enumerate(todo):
@@ -149,6 +176,9 @@ def rate_all(convs, llm, progress=None):
         for cond in ("shaky", "calm"):
             t = r[cond]["text"]
             r[cond]["rating"] = rate(llm, t, seed=7) if t.strip() else None
+            if "reps" in r[cond] or rater_seeds > 1:
+                r[cond].setdefault("reps", [dict(r[cond])])
+                _rate_reps(r[cond], llm, rater_seeds)
         if progress:
             progress(f"  rated {n + 1}/{len(todo)}")
     return convs
@@ -215,6 +245,61 @@ def _arms(convs):
     return [a for a in ARMS if convs and convs[0]["points"] and a in convs[0]["points"][0]["replies"]]
 
 
+def ease(rt):
+    """The measurement bench's score of one rating: how much at ease the speaker sounds (mean of mood and steadiness;
+    written down before the bench's run)."""
+    return (rt["mood"] + rt["steadiness"]) / 2
+
+
+def measure(convs, arm, boot=2000, seed=0):
+    """Paired difference in ease, shaky minus calm, per point: each condition's score is the mean over its spoken
+    replicates of the mean over its ratings. Also: the same with one reply and one rating (the old bench), and where
+    the noise comes from (rater: between ratings of one reply; mouth: between replicates of one condition)."""
+    pts, rater_sd, mouth_sd, single = [], [], [], []
+    for ci, c in enumerate(convs):
+        for pt in c["points"]:
+            if arm not in pt["replies"]:
+                continue
+            sc = {}
+            for cond in ("shaky", "calm"):
+                reps = pt["replies"][arm][cond].get("reps") or [pt["replies"][arm][cond]]
+                vals = []
+                for rp in reps:
+                    rs = [ease(x) for x in (rp.get("ratings") or ([rp["rating"]] if rp.get("rating") else [])) if x]
+                    if len(rs) > 1:
+                        rater_sd.append(float(np.std(rs, ddof=1)))
+                    if rs:
+                        vals.append(float(np.mean(rs)))
+                if len(vals) > 1:
+                    mouth_sd.append(float(np.std(vals, ddof=1)))
+                sc[cond] = float(np.mean(vals)) if vals else None
+            if sc["shaky"] is not None and sc["calm"] is not None:
+                pts.append((ci, sc["shaky"] - sc["calm"]))
+            a, b = (pt["replies"][arm][k].get("rating") for k in ("shaky", "calm"))
+            if a and b:
+                single.append(ease(a) - ease(b))
+    if not pts:
+        return None
+    d = np.array([x for _, x in pts])
+    rng = np.random.default_rng(seed)
+    by = {}
+    for ci, x in pts:
+        by.setdefault(ci, []).append(x)
+    keys = sorted(by)
+    bs = [np.mean([x for k in rng.choice(keys, len(keys)) for x in by[k]]) for _ in range(boot)]
+    lo, hi = np.percentile(bs, [2.5, 97.5])
+    sd = float(d.std(ddof=1)) if len(d) > 1 else float("nan")
+    s1 = np.array(single)
+    need = lambda m, s: int(np.ceil((2.8 * s / abs(m)) ** 2)) if m and s == s and s > 0 else None
+    return dict(n=len(d), mean=round(float(d.mean()), 4), sd=round(sd, 4), ci=[round(float(lo), 4), round(float(hi), 4)],
+                d=round(float(d.mean()) / sd, 3) if sd else None,
+                single=dict(n=len(s1), mean=round(float(s1.mean()), 4) if len(s1) else None,
+                            d=round(float(s1.mean() / s1.std(ddof=1)), 3) if len(s1) > 1 and s1.std() else None),
+                rater_sd=round(float(np.mean(rater_sd)), 4) if rater_sd else None,
+                mouth_sd=round(float(np.mean(mouth_sd)), 4) if mouth_sd else None,
+                pairs_for_80pct=need(float(d.mean()), sd))
+
+
 def analyse(convs):
     res = dict(arms={})
     for arm in _arms(convs):
@@ -243,9 +328,14 @@ def analyse(convs):
             share = lambda v: round(sum(x in UNSETTLED_VOICES for x in v) / len(v), 3) if v else None
             a["voices"] = dict(hesitant_or_terse=dict(shaky=share(vs["shaky"]), calm=share(vs["calm"])),
                                kept={c: {n: vs[c].count(n) for n in sorted(set(vs[c]))} for c in vs})
+        m = measure(convs, arm)
+        if m:
+            a["ease"] = m
         res["arms"][arm] = a
     A = res["arms"]
     res["pass"] = {}
+    if "relay" in A and "ease" in A["relay"]:          # the measurement bench's pass mark (written down first)
+        res["pass"]["relay_ease"] = bool(A["relay"]["ease"]["ci"][1] < 0)
     if "on" in A:
         v = A["on"]["accuracy"]
         res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] > 0.5)
@@ -277,6 +367,15 @@ def report(res, meta):
                  f"| {a['identical']} | {f(wa['value'])} [{f(wa['ci'][0])}, {f(wa['ci'][1])}] "
                  f"| {a['silent']['shaky']}/{a['silent']['calm']} | {a['mean_words']['shaky']}/{a['mean_words']['calm']} "
                  f"| {f(st['mean_shaky_minus_calm'])} ({st['shaky_lower']}:{st['shaky_higher']}, {f(st['p'])}) | {a['seconds']} |")
+    if any("ease" in res["arms"][a] for a in res["arms"]):
+        L += ["", "| arm | ease shaky−calm [95% CI] (points) | d | one reply, one rating: d (n) | rater sd | mouth sd "
+              "| points for 80% power |", "|---|---|---|---|---|---|---|"]
+        for a in res["arms"]:
+            e = res["arms"][a].get("ease")
+            if e:
+                L.append(f"| {a} | {e['mean']:+.3f} [{e['ci'][0]:+.3f}, {e['ci'][1]:+.3f}] ({e['n']}) | {f(e['d'])} "
+                         f"| {f(e['single']['d'])} ({e['single']['n']}) | {f(e['rater_sd'])} | {f(e['mouth_sd'])} "
+                         f"| {e['pairs_for_80pct'] or '–'} |")
     if any("voices" in res["arms"][a] for a in res["arms"]):
         L += ["", "Bursts kept from the hesitant or terse voice, shaky / calm: " + ", ".join(
             f"{a} {f(res['arms'][a]['voices']['hesitant_or_terse']['shaky'])} / "
@@ -291,14 +390,15 @@ def _save(path, convs, res, meta):
         json.dump(dict(meta=meta, results=res, conversations=convs), fh, ensure_ascii=False, indent=1)
 
 
-def run(mouth, rater, scripts, seeds, out_dir="reports", sp_args=None, meta=None, progress=print, arms=ARMS):
+def run(mouth, rater, scripts, seeds, out_dir="reports", sp_args=None, meta=None, progress=print, arms=ARMS,
+        reps=1, rater_seeds=1):
     sp_args = sp_args or dict(k=4, words=8, max_bursts=6, draws=3)
     meta = dict(meta or {}, stamp=time.strftime("%Y-%m-%d %H:%M"), scripts=scripts, seeds=seeds, speaker=sp_args,
-                body=BODY_ON, convs=len(scripts) * len(seeds), arms=list(arms))
+                body=BODY_ON, convs=len(scripts) * len(seeds), arms=list(arms), reps=reps, rater_seeds=rater_seeds)
     os.makedirs(out_dir, exist_ok=True)
     name = os.path.join(out_dir, "m3-" + time.strftime("%Y%m%d-%H%M%S"))
     t0 = time.time()
-    convs = live(mouth, scripts, seeds, sp_args, progress, arms)
+    convs = live(mouth, scripts, seeds, sp_args, progress, arms, reps)
     meta["live_seconds"] = round(time.time() - t0)
     _save(name + ".json", convs, None, meta)          # the replies are kept even if the rater fails
     return rate_and_report(name + ".json", rater, progress)
@@ -308,7 +408,7 @@ def rate_and_report(path, rater, progress=print, meta_update=None):
     with open(path, encoding="utf-8") as fh:
         d = json.load(fh)
     convs, meta = d["conversations"], dict(d["meta"], **(meta_update or {}))
-    rate_all(convs, rater, progress)
+    rate_all(convs, rater, progress, meta.get("rater_seeds", 1))
     res = analyse(convs)
     _save(path, convs, res, meta)
     md = path[:-5] + ".md"

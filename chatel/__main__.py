@@ -245,7 +245,8 @@ def cmd_m3(cfg, a):
     say(f"M3: {len(scripts)} scripts × {len(seeds)} seeds, mouth {mname}")
     k = a.k if a.one_voice or a.standin else len(VOICES)
     res, path = m3.run(mouth, rater, scripts, seeds, a.out, dict(k=k, words=a.words, max_bursts=a.bursts, draws=3),
-                       dict(mouth=mname, rater=rname), say, arms=[x.strip() for x in a.arms.split(",") if x.strip()])
+                       dict(mouth=mname, rater=rname), say, arms=[x.strip() for x in a.arms.split(",") if x.strip()],
+                       reps=a.reps, rater_seeds=a.rater_seeds)
     print("written to", path)
     print(open(path, encoding="utf-8").read())
     return 0
@@ -368,6 +369,8 @@ def main(argv=None):
     m3p.add_argument("--mouth-config", help="config whose [llm] is the mouth through its chat API (e.g. config.laguna.toml); "
                      "default: [llm] of --config through Ollama raw completion")
     m3p.add_argument("--arms", default="on,off,relay", help="which arms to run, e.g. 'relay' for a first check of a mouth")
+    m3p.add_argument("--reps", type=int, default=1, help="replies per branch from the same moment (other mouth seeds)")
+    m3p.add_argument("--rater-seeds", type=int, default=1, help="ratings per reply (1 to 3)")
     m3p.add_argument("--one-voice", action="store_true", help="all offers from one prompt (the first M3 run)")
     m3p.add_argument("--temp", type=float, default=1.0, help="mouth temperature for the offers")
     m3p.add_argument("--k", type=int, default=4, help="offers per burst with --one-voice (else one per voice)")

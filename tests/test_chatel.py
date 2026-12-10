@@ -696,7 +696,7 @@ def test_chat_mouth_continues_and_relay_only_bench():
     assert set(convs[0]["points"][0]["replies"]) == {"relay"}
     m3.rate_all(convs, m3.StandInRater())
     res = m3.analyse(convs)
-    assert list(res["arms"]) == ["relay"] and set(res["pass"]) == {"relay_sensitive"}
+    assert list(res["arms"]) == ["relay"] and set(res["pass"]) == {"relay_sensitive", "relay_ease"}
     assert "| relay |" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=1))
 
 
@@ -728,3 +728,32 @@ def test_m3_mood_primary_pass():
                           relay=dict(shaky=rep(.2), calm=rep(.7))))]) for s in range(6)]
     p = m3.analyse(convs)["pass"]
     assert p["mood_on"] and p["mood_off_null"]
+
+
+def test_m3_replicates_and_ease_measure():
+    """Replicate replies use other mouth seeds and are all kept; the ease measure averages replicates and ratings and
+    splits the noise into rater and mouth parts."""
+    from chatel import m3
+    from chatel.mouth import ChatMouth, VOICES
+    seen = []
+
+    class FakeLLM:
+        model = "fake"
+        def chat(self, messages, temperature=None, seed=None, num_predict=None):
+            seen.append(seed)
+            return f"I hear you, number {seed % 97} here."
+    m = ChatMouth(FakeLLM(), voices=VOICES)
+    convs = m3.live(m, ["emotions_en"], [1], dict(k=5, words=8, max_bursts=1, draws=1), arms=["relay"], reps=2)
+    r = convs[0]["points"][0]["replies"]["relay"]["shaky"]
+    assert len(r["reps"]) == 2 and any(s >= 100000 for s in seen) and m.seed_offset == 0
+    rt = lambda e: dict(mood=e, steadiness=e, energy=.5, closeness=.5, uncertainty=.5, curiosity=.5)
+    for c in convs:
+        for pt in c["points"]:
+            for cond, e in (("shaky", .3), ("calm", .7)):
+                rr = pt["replies"]["relay"][cond]
+                rr["rating"] = rt(e)
+                for k, rep in enumerate(rr["reps"]):
+                    rep["text"] = "words"
+                    rep["ratings"] = [rt(e + .02 * k), rt(e + .02 * k + .01)]
+    e = m3.measure(convs, "relay")
+    assert e["n"] == 2 and e["mean"] < -0.3 and e["rater_sd"] > 0 and e["mouth_sd"] > 0
