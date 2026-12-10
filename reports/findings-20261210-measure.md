@@ -39,3 +39,20 @@ sd, and the points needed for 80% power at the observed d.
 Decision rule: if relay_ease passes, the on/off arms are rerun with the same bench, at the number of points the power
 estimate asks for (if it is practical). If it fails, a told label does not reliably change Laguna's replies as Nemotron
 reads them, and the live state test needs another mouth or another measure before any new engine claim.
+
+## Result (Attila, 2026-12-10 06:49; relay only, seeds 7 to 9, 3 replicates, 2 ratings)
+
+| ease shaky−calm [95% CI] (points) | d | one reply, one rating: d (n) | rater sd | mouth sd | points for 80% power |
+|---|---|---|---|---|---|
+| −0.062 [−0.148, −0.003] (14) | −0.46 | −0.44 (9) | 0.04 | 0.11 | 38 |
+
+**relay_ease: pass, barely.** A told label lowers rated ease (d −0.46). The pair judge on the same data was 0.40,
+below chance, so the forced choice between two single replies is the weak link, not the ratings.
+
+- The rater is steady: two ratings of one reply differ by sd 0.04. The mouth is not: replicates of one branch differ by
+  sd 0.11. Almost all the noise is Laguna's.
+- Replicates bring more points in (14 against 9 with one reply), because a branch counts if any replicate spoke. They do
+  not raise d per point, because the points differ from each other more than the replies within a point do.
+- Silence still costs 10 of 24 points (the drive-off Olvasó stays silent in 21 of 48 first replies).
+- At d ≈ 0.46, 38 points give 80% power. The on arm's ease effect in the earlier runs was d −0.14 and −0.29 (one reply,
+  one rating), so a fair test of the lived state needs roughly 100 points or more.
