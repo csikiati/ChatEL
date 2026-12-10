@@ -88,11 +88,20 @@ def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
                 voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
 
 
-def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS, reps=1):
+def point_turns(n_turns, k=2):
+    """Where the branches are: two points at a third and two thirds (the first runs), or k points spread evenly from
+    turn 3 to turn 13 (the big run; the chat is no longer than in the first runs)."""
+    if k == 2:
+        return sorted({n_turns // 3, 2 * n_turns // 3})
+    last = min(13, n_turns - 1)
+    return sorted({int(round(x)) for x in np.linspace(3, last, k)})
+
+
+def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS, reps=1, n_points=2):
     meta, turns = load_script(os.path.join(m1.SCRIPTS, script + ".txt"))
     on = Reader(seed, "en", 240, body=body("on"))
     off = Reader(seed, "en", 240, body=body("off"))
-    points = sorted({len(turns) // 3, 2 * len(turns) // 3})
+    points = point_turns(len(turns), n_points)
     dialogue, out = [], dict(script=script, seed=seed, points=[])
     for i, u in enumerate(turns):
         at = i * meta["gap"]
@@ -122,11 +131,11 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
     return out, k_point
 
 
-def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS, reps=1):
+def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS, reps=1, n_points=2):
     convs, k = [], 0
     for sc in scripts:
         for s in seeds:
-            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms, reps)
+            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms, reps, n_points)
             convs.append(c)
     return convs
 
@@ -153,13 +162,15 @@ RATER_SEEDS = (7, 13, 29)
 
 
 def _rate_reps(r, llm, k):
-    """Each replicate reply rated k times (rater seeds 7, 13, 29): the measurement bench's ratings."""
-    for rep in r.get("reps", []):
+    """Each replicate reply rated k times (rater seeds 7, 13, 29): the measurement bench's ratings. The first
+    replicate is the branch's own reply, whose seed-7 rating is already there."""
+    for i, rep in enumerate(r.get("reps", [])):
         if rep["text"].strip():
-            rep["ratings"] = [rate(llm, rep["text"], seed=s) for s in RATER_SEEDS[:k]]
+            rep["ratings"] = [r["rating"] if (i == 0 and s == 7 and r.get("rating")) else rate(llm, rep["text"], seed=s)
+                              for s in RATER_SEEDS[:k]]
 
 
-def rate_all(convs, llm, progress=None, rater_seeds=1):
+def rate_all(convs, llm, progress=None, rater_seeds=1, pairs=True):
     """Pair judgements in both orders, and the six scales for each reply. Identical pairs are not sent: 0.5."""
     todo = [(pt, arm) for c in convs for pt in c["points"] for arm in ARMS if arm in pt["replies"]]
     for n, (pt, arm) in enumerate(todo):
@@ -167,6 +178,8 @@ def rate_all(convs, llm, progress=None, rater_seeds=1):
         s, c = r["shaky"]["text"], r["calm"]["text"]
         if s.strip() == c.strip():
             pt.setdefault("judged", {})[arm] = dict(same=True, acc=0.5)
+        elif not pairs:                                # the big run: ratings only (the pair judge was the weak link)
+            pt.setdefault("judged", {})[arm] = dict(same=False, acc=None)
         else:
             first = judge(llm, pt["user"], s, c) or judge(llm, pt["user"], s, c, seed=11)    # one retry if it gave
             second = judge(llm, pt["user"], c, s) or judge(llm, pt["user"], c, s, seed=11)   # no letter
@@ -334,6 +347,10 @@ def analyse(convs):
         res["arms"][arm] = a
     A = res["arms"]
     res["pass"] = {}
+    if "on" in A:                                      # the big run's pass marks (written down first)
+        res["pass"]["on_ease"] = bool("ease" in A["on"] and A["on"]["ease"]["ci"][1] < 0)
+    if "off" in A:
+        res["pass"]["off_ease_null"] = bool("ease" not in A["off"] or A["off"]["ease"]["ci"][1] >= 0)
     if "relay" in A:                                   # the measurement bench's pass mark (written down first)
         res["pass"]["relay_ease"] = bool("ease" in A["relay"] and A["relay"]["ease"]["ci"][1] < 0)
     if "on" in A:
@@ -391,14 +408,15 @@ def _save(path, convs, res, meta):
 
 
 def run(mouth, rater, scripts, seeds, out_dir="reports", sp_args=None, meta=None, progress=print, arms=ARMS,
-        reps=1, rater_seeds=1):
+        reps=1, rater_seeds=1, n_points=2, pairs=True):
     sp_args = sp_args or dict(k=4, words=8, max_bursts=6, draws=3)
     meta = dict(meta or {}, stamp=time.strftime("%Y-%m-%d %H:%M"), scripts=scripts, seeds=seeds, speaker=sp_args,
-                body=BODY_ON, convs=len(scripts) * len(seeds), arms=list(arms), reps=reps, rater_seeds=rater_seeds)
+                body=BODY_ON, convs=len(scripts) * len(seeds), arms=list(arms), reps=reps, rater_seeds=rater_seeds,
+                n_points=n_points, pairs=pairs)
     os.makedirs(out_dir, exist_ok=True)
     name = os.path.join(out_dir, "m3-" + time.strftime("%Y%m%d-%H%M%S"))
     t0 = time.time()
-    convs = live(mouth, scripts, seeds, sp_args, progress, arms, reps)
+    convs = live(mouth, scripts, seeds, sp_args, progress, arms, reps, n_points)
     meta["live_seconds"] = round(time.time() - t0)
     _save(name + ".json", convs, None, meta)          # the replies are kept even if the rater fails
     return rate_and_report(name + ".json", rater, progress)
@@ -408,7 +426,7 @@ def rate_and_report(path, rater, progress=print, meta_update=None):
     with open(path, encoding="utf-8") as fh:
         d = json.load(fh)
     convs, meta = d["conversations"], dict(d["meta"], **(meta_update or {}))
-    rate_all(convs, rater, progress, meta.get("rater_seeds", 1))
+    rate_all(convs, rater, progress, meta.get("rater_seeds", 1), meta.get("pairs", True))
     res = analyse(convs)
     _save(path, convs, res, meta)
     md = path[:-5] + ".md"
