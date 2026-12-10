@@ -334,8 +334,8 @@ def analyse(convs):
         res["arms"][arm] = a
     A = res["arms"]
     res["pass"] = {}
-    if "relay" in A and "ease" in A["relay"]:          # the measurement bench's pass mark (written down first)
-        res["pass"]["relay_ease"] = bool(A["relay"]["ease"]["ci"][1] < 0)
+    if "relay" in A:                                   # the measurement bench's pass mark (written down first)
+        res["pass"]["relay_ease"] = bool("ease" in A["relay"] and A["relay"]["ease"]["ci"][1] < 0)
     if "on" in A:
         v = A["on"]["accuracy"]
         res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] > 0.5)
