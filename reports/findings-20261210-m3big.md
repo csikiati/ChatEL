@@ -31,3 +31,25 @@ With about 60 to 70 counted points (after silences), the run has about 80% power
 d ≈ 0.25. A null result therefore rules out an effect as large as the told label's, not a small one.
 
 Reported, not deciding: d, rater-free numbers (words, silences, voices), and the old one-reply measure on the same data.
+
+## Result (Attila, 2026-12-10 09:10; 16 chats, 96 points per arm)
+
+| arm | ease shaky−calm [95% CI] (points counted) | d | words AUC calm>shaky | silent shaky/calm | kept hesitant or terse, shaky / calm |
+|---|---|---|---|---|---|
+| on | +0.015 [−0.010, +0.045] (81) | +0.12 | 0.45 | 16/14 | 0.37 / 0.38 |
+| off | +0.005 [−0.024, +0.033] (68) | +0.04 | 0.48 | 21/27 | 0.33 / 0.41 |
+
+Pass marks: **on_ease no**, off_ease_null yes.
+
+A clean null. With 81 points the on arm's CI spans −0.010 to +0.045. An effect as large as the told label's (ease
+−0.062) is ruled out, and so is anything beyond about −0.01. The point estimate even goes the wrong way. The earlier
+one-reply hints in the on arm (ease d −0.14 and −0.29, mood 10:1) were noise. The shaky Olvasó does not say less live
+either (words AUC 0.45), and it does not keep different voices.
+
+## What this settles
+
+Through a live mouth, the Olvasó's lived state, without a label, does not change what it says in any way a blind
+rater can see. This is the case even though the same measure sees a told label (relay ease −0.062, CI below 0). The
+offline links (M1: the drive moves its body, and its choice tracks length; M2: it stops sooner when shaky and knows
+its own burst) do not survive contact with a real mouth. Each burst's offers differ far more by the mouth's whims
+(mouth sd 0.11) than by anything the Olvasó's small reward differences can select for.
