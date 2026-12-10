@@ -757,3 +757,22 @@ def test_m3_replicates_and_ease_measure():
                     rep["ratings"] = [rt(e + .02 * k), rt(e + .02 * k + .01)]
     e = m3.measure(convs, "relay")
     assert e["n"] == 2 and e["mean"] < -0.3 and e["rater_sd"] > 0 and e["mouth_sd"] > 0
+
+
+def test_m3_big_run_points_and_no_pairs():
+    from chatel import m3
+    assert m3.point_turns(20, 2) == [6, 13] and m3.point_turns(20, 6) == [3, 5, 7, 9, 11, 13]
+    calls = []
+
+    class R(m3.StandInRater):
+        def chat(self, messages, **kw):
+            calls.append(messages[0]["content"] == m3.JUDGE)
+            return super().chat(messages, **kw)
+    rt = lambda: dict(text="I hear you now", words=4, seconds=0.1)
+    convs = [dict(script="x", seed=s, points=[dict(user="u", replies={a: dict(shaky=dict(rt(), reps=[rt(), rt()]),
+             calm=dict(dict(rt(), text="all is calm and fine"), reps=[rt(), rt()])) for a in ("on", "off")})])
+             for s in range(3)]
+    m3.rate_all(convs, R(), rater_seeds=1, pairs=False)
+    assert not any(calls) and len(calls) == 3 * 2 * 2 * 2   # replicate 0 reuses the branch's rating: one call each for the rest
+    p = m3.analyse(convs)["pass"]
+    assert "on_ease" in p and "off_ease_null" in p
