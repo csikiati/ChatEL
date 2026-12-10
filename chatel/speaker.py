@@ -50,6 +50,8 @@ class Speaker:
         """One turn. dialogue: [(speaker, text)] so far. Returns the reply (maybe empty) and what happened."""
         bursts, prefix, stopped = [], "", "length"
         for b in range(self.max_bursts):
+            if hasattr(self.mouth, "set_state"):          # a steered mouth: only a scalar of its self-read, never words
+                self.mouth.set_state(self.rd)
             offers = self.mouth.propose(dialogue, prefix, self.k, self.words, b)
             voices = list(getattr(self.mouth, "last_voices", []) or [])
             keep = [j for j, o in enumerate(offers) if word_events(o, self.rd.lang if self.rd.lang != "auto" else "en")]
@@ -87,6 +89,8 @@ class Speaker:
                        pick=best)
             if voices:
                 rec["voices"], rec["voice"] = voices, voices[best]
+            if hasattr(self.mouth, "last_scale"):
+                rec["steer"] = self.mouth.last_scale
             for part in ("all", "outside", "felt"):
                 sfx = "" if part == "all" else "_" + part
                 rec["err_own" + sfx] = err(preds[best], heard, part)

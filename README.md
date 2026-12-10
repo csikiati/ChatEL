@@ -286,6 +286,21 @@ continuations of up to 8 words; the Olvasó lives each through in a copy of itse
 good, burst by burst, or falls silent. Each line shows how many bursts it spoke, why it stopped and how long it took.
 `python -m chatel m2 reports/decoy-*.json` runs the offline bench: [reports/findings-20261209-m2.md](reports/findings-20261209-m2.md).
 
+### Steering the mouth's insides (vector level)
+
+The state can reach the mouth without words. `chatel/steer.py` loads a local Hugging Face model (default
+Qwen2.5-1.5B-Instruct, which fits a 4 GB GPU) and adds a shaky-minus-calm direction to its hidden activations. The
+direction is scaled by the Olvasó's own self-read steadiness. Ollama cannot do this, so the model runs in Python:
+
+```
+.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu121
+.venv\Scripts\python -m pip install transformers accelerate
+.venv\Scripts\python -m chatel steer          # first run downloads the model (~3 GB); shows each strength
+.venv\Scripts\python -m chatel m3 --steer-config config.steer.toml --rater-config config.nemotron.toml --arms fixed --quick
+```
+
+Plan and pass marks: reports/findings-20261210-steer.md.
+
 ## Findings so far
 
 **Phase I summary: [reports/phase1-findings.md](reports/phase1-findings.md).**
