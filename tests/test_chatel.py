@@ -717,3 +717,14 @@ def test_m3_sign_labels_and_meta_offers():
              replies={a: dict(shaky=rep(.2), calm=rep(.8)) for a in m3.ARMS})]) for s in range(3)]
     r = m3.analyse(convs)["arms"]["on"]["rated_steadiness"]
     assert r["shaky_lower"] == 3 and r["shaky_higher"] == 0
+
+
+def test_m3_mood_primary_pass():
+    from chatel import m3
+    rep = lambda mood: dict(text="some words here", words=3, seconds=0.1,
+                            rating=dict(steadiness=.5, mood=mood, energy=.5, closeness=.5, uncertainty=.5, curiosity=.5))
+    convs = [dict(script="x", seed=s, points=[dict(user="u", judged={a: dict(same=False, acc=0.5) for a in m3.ARMS},
+             replies=dict(on=dict(shaky=rep(.2), calm=rep(.7)), off=dict(shaky=rep(.5), calm=rep(.5)),
+                          relay=dict(shaky=rep(.2), calm=rep(.7))))]) for s in range(6)]
+    p = m3.analyse(convs)["pass"]
+    assert p["mood_on"] and p["mood_off_null"]
