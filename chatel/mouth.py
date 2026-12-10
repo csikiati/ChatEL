@@ -68,6 +68,7 @@ class OllamaRaw:
         self.model, self.temperature, self.timeout = model, temperature, timeout_s
         self.voices = voices            # None: one prompt for all offers; a list of (name, how): one offer per voice
         self.last_voices = []
+        self.seed_offset = 0            # another offset, another mouth: replicate replies from the same moment (M3)
 
     def _generate(self, prompt, seed, num_predict):
         body = dict(model=self.model, prompt=prompt, raw=True, stream=False,
@@ -91,7 +92,7 @@ class OllamaRaw:
         for j in range(2 * k):
             if len(out) >= k:
                 break
-            text = self._generate(prompt, seed=1000 * step + j, num_predict=int(words * 2.5))
+            text = self._generate(prompt, seed=self.seed_offset + 1000 * step + j, num_predict=int(words * 2.5))
             c = cut(text, words)
             if c and c not in out and clean(c) and fresh(c, prefix):
                 out.append(c)
@@ -104,7 +105,7 @@ class OllamaRaw:
         for v, (name, how) in enumerate(self.voices):
             prompt = transcript(dialogue, prefix, how)
             for t in range(2):
-                text = self._generate(prompt, seed=1000 * step + 10 * v + t, num_predict=int(words * 2.5))
+                text = self._generate(prompt, seed=self.seed_offset + 1000 * step + 10 * v + t, num_predict=int(words * 2.5))
                 c = cut(text, words)
                 if c and c not in out and clean(c, how) and fresh(c, prefix):
                     out.append(c)
