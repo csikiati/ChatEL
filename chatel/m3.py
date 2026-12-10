@@ -141,7 +141,8 @@ def rate_all(convs, llm, progress=None):
         if s.strip() == c.strip():
             pt.setdefault("judged", {})[arm] = dict(same=True, acc=0.5)
         else:
-            first, second = judge(llm, pt["user"], s, c), judge(llm, pt["user"], c, s)
+            first = judge(llm, pt["user"], s, c) or judge(llm, pt["user"], s, c, seed=11)    # one retry if it gave
+            second = judge(llm, pt["user"], c, s) or judge(llm, pt["user"], c, s, seed=11)   # no letter
             hits = [x for x in (first == "A" if first else None, second == "B" if second else None) if x is not None]
             pt.setdefault("judged", {})[arm] = dict(same=False, order_sc=first, order_cs=second,
                                                     acc=float(np.mean(hits)) if hits else None)
@@ -234,7 +235,7 @@ def analyse(convs):
         for scale in ("steadiness", "mood"):
             d = [pt["replies"][arm]["shaky"]["rating"][scale] - pt["replies"][arm]["calm"]["rating"][scale]
                  for pt in pts if pt["replies"][arm]["shaky"].get("rating") and pt["replies"][arm]["calm"].get("rating")]
-            lower, higher, p = _sign(d)
+            higher, lower, p = _sign(d)          # _sign counts (above 0, below 0)
             a[f"rated_{scale}"] = dict(mean_shaky_minus_calm=round(float(np.mean(d)), 3) if d else None,
                                        shaky_lower=lower, shaky_higher=higher, p=None if p is None else round(p, 4))
         vs = {c: [v for pt in pts for v in pt["replies"][arm][c].get("voices", [])] for c in ("shaky", "calm")}

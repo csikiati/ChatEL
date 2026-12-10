@@ -147,11 +147,15 @@ def _grams(text, n=3):
 PERSONA_GRAMS = _grams(PERSONA)
 
 
+META = re.compile(r"\b(here'?s how|continues?:|olvas[oó] (says|continues|would))", re.I)
+
+
 def clean(text, voice=None):
-    """Not a stock assistant's phrase, not markup, not the persona line (or the voice) said back."""
+    """Not a stock assistant's phrase, not markup, not the persona line (or the voice) said back, not talk about the
+    task ('Of course. Here's how Olvasó continues:')."""
     from .bridge import ASSISTANT, MARKUP
     said = _grams(text)
-    return (not ASSISTANT.search(text) and not MARKUP.search(text) and not (said & PERSONA_GRAMS)
+    return (not ASSISTANT.search(text) and not META.search(text) and not MARKUP.search(text) and not (said & PERSONA_GRAMS)
             and not (voice and said & _grams(voice, 2)))
 
 
