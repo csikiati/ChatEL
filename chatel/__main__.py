@@ -252,7 +252,8 @@ def cmd_m3(cfg, a):
     k = a.k if a.one_voice or a.standin else len(VOICES)
     res, path = m3.run(mouth, rater, scripts, seeds, a.out, dict(k=k, words=a.words, max_bursts=a.bursts, draws=3),
                        dict(mouth=mname, rater=rname), say, arms=[x.strip() for x in a.arms.split(",") if x.strip()],
-                       reps=a.reps, rater_seeds=a.rater_seeds, n_points=a.points, pairs=not a.no_pairs)
+                       reps=a.reps, rater_seeds=a.rater_seeds, n_points=a.points, pairs=not a.no_pairs,
+                       ask=m3.ASK if a.ask else None)
     print("written to", path)
     print(open(path, encoding="utf-8").read())
     return 0
@@ -384,6 +385,8 @@ def main(argv=None):
                      "default: [llm] of --config through Ollama raw completion")
     m3p.add_argument("--arms", default="on,off,relay", help="which arms to run, e.g. 'relay' for a first check of a mouth; "
                      "with --steer-config: steer (its own self-read steers the mouth), fixed (the told condition does)")
+    m3p.add_argument("--ask", action="store_true", help="M4: at each point the person asks how it is (self-report); "
+                     "arms: steer, on, relay, false (steered, with the opposite label)")
     m3p.add_argument("--steer-config", help="config whose [steer] is a local steered mouth (config.steer.toml)")
     m3p.add_argument("--points", type=int, default=2, help="branch points per chat (2: turns 6 and 13; more: spread over 3 to 13)")
     m3p.add_argument("--no-pairs", action="store_true", help="skip the pair judge (ratings only; halves the rater calls)")

@@ -804,3 +804,33 @@ def test_steered_mouth_gets_only_a_scalar_and_m3_steer_arms():
     m3.rate_all(convs, m3.StandInRater())
     res = m3.analyse(convs)
     assert {"fixed_ease", "steer_ease"} <= set(res["pass"]) and "mean_steer" in res["arms"]["steer"]
+
+
+def test_m4_self_report_bench():
+    """M4: at each point the person asks how it is; each answer keeps the state it was given in; the false arm puts
+    the opposite label in the transcript; the report correlates state with rated ease within each chat."""
+    from chatel import m3
+    from chatel.mouth import VOICES
+    from chatel.steer import SteeredMouth
+    prompts = []
+
+    class StubBackend:
+        name = "stub"
+        def generate(self, prompt, seed, num_predict, temperature, scale):
+            prompts.append(prompt)
+            return ("I... I am shaking, " if scale > 0 else "I am fine and calm, ") + f"number {seed % 97} now."
+    m = SteeredMouth(StubBackend(), multiplier=4.0, voices=VOICES)
+    convs = m3.live(m, ["emotions_en"], [1], dict(k=5, words=8, max_bursts=1, draws=1),
+                    arms=["steer", "false", "relay", "on"], n_points=6, ask=m3.ASK)
+    pt = convs[0]["points"][0]
+    assert pt["user"] == m3.ASK and {"true", "read", "relative"} <= set(pt["replies"]["steer"]["shaky"]["state"])
+    assert any(m3.LABEL["calm"] in p for p in prompts) and any(m3.LABEL["shaky"] in p for p in prompts)
+    m3.rate_all(convs, m3.StandInRater())
+    res = m3.analyse(convs, m4=True)
+    assert {"m4_report", "m4_false_label"} <= set(res["pass"])
+    for p in convs[0]["points"]:                     # a rater that hears the state exactly: rho = 1
+        for c in ("shaky", "calm"):
+            r = p["replies"]["steer"][c]
+            r["rating"] = dict(r.get("rating") or {}, mood=r["state"]["true"], steadiness=r["state"]["true"])
+    assert m3.nested(convs, "steer")["rho"] > 0.99
+    assert "M4 self-report" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=1, ask=m3.ASK))
