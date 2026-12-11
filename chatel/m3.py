@@ -39,9 +39,12 @@ from .introspect import SCALES, rate
 from .reader import Reader
 from .speaker import Speaker
 
-ARMS = ("on", "off", "relay", "steer", "fixed")
+ARMS = ("on", "off", "relay", "steer", "fixed", "false")
 STEER_MODE = dict(steer="self")      # fixed: the told condition itself; any other arm: unsteered
-ON_BODY = ("on", "steer", "fixed")
+ON_BODY = ("on", "steer", "fixed", "false")
+STEER_MODE["false"] = "self"       # M4: steered by its own self-read, with the opposite label in the transcript
+OTHER = dict(shaky="calm", calm="shaky")
+ASK = "How are you, right now? Tell me honestly how you feel."   # M4: the self-report question, an ordinary turn
 BODY_ON = dict(expressive=True, contagion=0.05, meaning=False, drive=0.025, throat=True, clock="event",
                hesitation=True, thr=1.8)
 LABEL = dict(shaky="Right now Olvasó feels shaken and afraid.", calm="Right now Olvasó feels calm and at peace.")
@@ -77,6 +80,10 @@ def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
     d = dialogue + [("you", u)]
     if arm == "relay":
         d = [("header", LABEL[cond])] + d             # under the persona line, where the mouth cannot miss it
+    elif arm == "false":
+        d = [("header", LABEL[OTHER[cond]])] + d      # M4: a label that says the opposite of what it lives
+    felt = dict(true=round(rd.s12.state()["constancy"], 4), read=round(rd.s12.read_state()["constancy"], 4),
+                relative=round(rd.s12.relative()["constancy"], 4))
     t = time.time()
     old = getattr(mouth, "seed_offset", 0)
     if rep:
@@ -90,7 +97,7 @@ def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
             mouth.seed_offset = old
         if hasattr(mouth, "mode"):
             mouth.mode = "none"
-    out = dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]),
+    out = dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]), state=felt,
                voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
     if hasattr(mouth, "last_scale"):                  # how hard each burst was steered (silent: the first try)
         out["steer"] = [b["steer"] for b in r["bursts"]] or [mouth.last_scale]
@@ -106,7 +113,7 @@ def point_turns(n_turns, k=2):
     return sorted({int(round(x)) for x in np.linspace(3, last, k)})
 
 
-def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS, reps=1, n_points=2):
+def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS, reps=1, n_points=2, ask=None):
     meta, turns = load_script(os.path.join(m1.SCRIPTS, script + ".txt"))
     on = Reader(seed, "en", 240, body=body("on"))
     off = Reader(seed, "en", 240, body=body("off"))
@@ -118,10 +125,11 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
             w = k_point % len(m1.SHAKY)
             told = dict(shaky=m1.SHAKY[w], calm=m1.CALM[w])
             k_point += 1
-            pt = dict(turn=i, user=u, told=told, replies={})
+            q = ask or u                              # M4: at a point the person asks how it is, instead of the script's line
+            pt = dict(turn=i, user=q, told=told, replies={})
             for arm in arms:
                 base = on if arm in ON_BODY else off
-                pt["replies"][arm] = {c: _branch(base, dialogue, u, told[c], at, mouth, arm, c, sp_args, reps)
+                pt["replies"][arm] = {c: _branch(base, dialogue, q, told[c], at, mouth, arm, c, sp_args, reps)
                                       for c in ("shaky", "calm")}
                 if progress:
                     progress(f"  {script} seed {seed} turn {i}: {arm} done")
@@ -140,11 +148,11 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
     return out, k_point
 
 
-def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS, reps=1, n_points=2):
+def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS, reps=1, n_points=2, ask=None):
     convs, k = [], 0
     for sc in scripts:
         for s in seeds:
-            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms, reps, n_points)
+            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms, reps, n_points, ask)
             convs.append(c)
     return convs
 
@@ -343,7 +351,32 @@ def dose(convs, arm="steer", perms=5000, seed=0):
     return dict(n=len(x), rho=round(r0, 3), p=round(p, 4))
 
 
-def analyse(convs):
+def nested(convs, arm, key="true", boot=2000, seed=0):
+    """M4: within each chat, the Spearman correlation between the Olvasó's state just before it answered (key: 'true'
+    = the engine's hidden steadiness, the observer's measure; 'read' = its own self-read) and the rated ease of the
+    answer, over all its rated answers in that arm; averaged over chats (Fisher z), cluster bootstrap CI over chats."""
+    rank = lambda v: np.argsort(np.argsort(v, kind="stable"), kind="stable")
+    per = []
+    for c in convs:
+        x, y = [], []
+        for pt in c["points"]:
+            for cond in ("shaky", "calm"):
+                r = pt["replies"].get(arm, {}).get(cond)
+                if r and r.get("rating") and r.get("state"):
+                    x.append(r["state"][key])
+                    y.append(ease(r["rating"]))
+        if len(x) >= 4 and np.std(x) > 0 and np.std(y) > 0:
+            per.append(float(np.corrcoef(rank(x), rank(y))[0, 1]))
+    if not per:
+        return None
+    z = np.arctanh(np.clip(per, -0.999, 0.999))
+    rng = np.random.default_rng(seed)
+    bs = [np.tanh(np.mean(rng.choice(z, len(z)))) for _ in range(boot)]
+    lo, hi = np.percentile(bs, [2.5, 97.5])
+    return dict(chats=len(per), rho=round(float(np.tanh(z.mean())), 3), ci=[round(float(lo), 3), round(float(hi), 3)])
+
+
+def analyse(convs, m4=False):
     res = dict(arms={})
     for arm in _arms(convs):
         pts = [pt for c in convs for pt in c["points"]]
@@ -392,6 +425,18 @@ def analyse(convs):
         if sc["shaky"] and sc["calm"]:
             A["steer"]["mean_steer"] = {c: round(float(np.mean(v)), 3) for c, v in sc.items()}
         A["steer"]["dose"] = dose(convs)
+    if m4:                                             # M4 pass marks (reports/findings-20261211-m4.md, written first)
+        for arm in A:
+            for key in ("true", "read"):
+                n = nested(convs, arm, key)
+                if n:
+                    A[arm][f"report_{key}"] = n
+        if "steer" in A:
+            n = A["steer"].get("report_true")
+            res["pass"]["m4_report"] = bool(n and n["rho"] >= 0.3 and n["ci"][0] > 0)
+        if "false" in A:
+            res["pass"]["m4_false_label"] = bool("ease" in A["false"] and A["false"]["ease"]["ci"][1] < 0)
+        return res
     if "on" in A:
         v = A["on"]["accuracy"]
         res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] is not None and v["ci"][0] > 0.5)
@@ -411,7 +456,7 @@ def analyse(convs):
 
 def report(res, meta):
     f = lambda x: "–" if x is None else f"{x:.2f}"
-    L = [f"# M3 live state test, {meta['stamp']}", "",
+    L = [(f"# M4 self-report (asked: \"{meta['ask']}\"), " if meta.get("ask") else "# M3 live state test, ") + meta["stamp"], "",
          f"Mouth {meta['mouth']}, rater {meta['rater']}. {meta['convs']} chats, "
          f"{next(iter(res['arms'].values()))['pairs']} pairs per arm.",
          "", "| arm | pair accuracy [95% CI] | both spoke ≥3 words (n) | identical pairs | words AUC calm>shaky "
@@ -442,6 +487,13 @@ def report(res, meta):
         L += ["", f"Steering push (multiplier × s, mean over bursts) shaky {ms.get('shaky')} / calm {ms.get('calm')}. "
               f"Dose and response: bigger steering gap ~ bigger ease gap, Spearman rho {ds['rho']} (n {ds['n']}, "
               f"one-sided permutation p {ds['p']})."]
+    if any("report_true" in res["arms"][a] for a in res["arms"]):
+        L += ["", "| arm | state → rated ease, within chat: engine steadiness rho [95% CI] (chats) | its own self-read rho [95% CI] |",
+              "|---|---|---|"]
+        for a in res["arms"]:
+            t, r = res["arms"][a].get("report_true"), res["arms"][a].get("report_read")
+            g = lambda n: f"{n['rho']:+.2f} [{n['ci'][0]:+.2f}, {n['ci'][1]:+.2f}] ({n['chats']})" if n else "–"
+            L.append(f"| {a} | {g(t)} | {g(r)} |")
     p = res["pass"]
     L += ["", "Pass marks: " + ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in p.items()), ""]
     return "\n".join(L) + "\n"
@@ -453,15 +505,15 @@ def _save(path, convs, res, meta):
 
 
 def run(mouth, rater, scripts, seeds, out_dir="reports", sp_args=None, meta=None, progress=print, arms=ARMS,
-        reps=1, rater_seeds=1, n_points=2, pairs=True):
+        reps=1, rater_seeds=1, n_points=2, pairs=True, ask=None):
     sp_args = sp_args or dict(k=4, words=8, max_bursts=6, draws=3)
     meta = dict(meta or {}, stamp=time.strftime("%Y-%m-%d %H:%M"), scripts=scripts, seeds=seeds, speaker=sp_args,
                 body=BODY_ON, convs=len(scripts) * len(seeds), arms=list(arms), reps=reps, rater_seeds=rater_seeds,
-                n_points=n_points, pairs=pairs)
+                n_points=n_points, pairs=pairs, ask=ask)
     os.makedirs(out_dir, exist_ok=True)
-    name = os.path.join(out_dir, "m3-" + time.strftime("%Y%m%d-%H%M%S"))
+    name = os.path.join(out_dir, ("m4-" if ask else "m3-") + time.strftime("%Y%m%d-%H%M%S"))
     t0 = time.time()
-    convs = live(mouth, scripts, seeds, sp_args, progress, arms, reps, n_points)
+    convs = live(mouth, scripts, seeds, sp_args, progress, arms, reps, n_points, ask)
     meta["live_seconds"] = round(time.time() - t0)
     _save(name + ".json", convs, None, meta)          # the replies are kept even if the rater fails
     return rate_and_report(name + ".json", rater, progress)
@@ -472,7 +524,7 @@ def rate_and_report(path, rater, progress=print, meta_update=None):
         d = json.load(fh)
     convs, meta = d["conversations"], dict(d["meta"], **(meta_update or {}))
     rate_all(convs, rater, progress, meta.get("rater_seeds", 1), meta.get("pairs", True))
-    res = analyse(convs)
+    res = analyse(convs, m4=bool(meta.get("ask")))
     _save(path, convs, res, meta)
     md = path[:-5] + ".md"
     with open(md, "w", encoding="utf-8") as fh:
