@@ -91,3 +91,40 @@ pushes at about ±0.7 of the fixed push.
 - mean s per branch (`mean_steer`)
 - words
 - silences
+
+## Result of the main run (2026-12-10 20:09 to 2026-12-11 01:30; 8 chats, 48 points per arm, 5.3 h)
+
+| arm | ease shaky − calm [95% CI] (points) | d | rated steadiness lower:higher (p) | rated mood lower:higher (p) | words shaky/calm |
+|---|---|---|---|---|---|
+| on (same mouth, unsteered) | −0.031 [−0.103, +0.030] (37) | −0.18 | 11:10 (1.00) | 13:12 (1.00) | 34.2 / 34.5 |
+| **steer** (its own self-read steers) | **−0.149 [−0.194, −0.104]** (37) | −0.63 | 21:7 (0.01) | 21:9 (0.04) | 32.4 / 34.2 |
+
+**Pass marks.** steer_ease passed; the on arm is null, as expected. This is the first time in Phase II that the Olvasó's
+lived state reached a blind rater with no state words anywhere in the prompt.
+
+**Checks that it is the state and not luck:**
+- **Dose and response.** At each point, take how much harder the shaky branch was steered than the calm one (mean
+  over bursts). A bigger gap goes with a bigger gap in rated ease: Spearman rho −0.47 (n 37, one-sided permutation
+  p 0.002). Points split at the median steering gap: −0.25 against −0.05.
+- **Same moment, unsteered.** The on arm has the same body, the same moment and the same mouth seeds, and it gives
+  −0.03. Steer minus on, per point: −0.11, with steer lower at 19 points and higher at 13.
+- **Every script.** All four scripts point the same way: emotions −0.18, philosophy −0.15, reading −0.14, rhythm −0.12.
+
+**What the push looked like.** At the first burst the self-read pushes hard and in the right direction. The shaky
+branch is often at +5 to +7 (of 8), and the calm branch at −5 to −7. Then the push fades while it speaks. Hearing its
+own words steadies or unsettles it, and the calm branch sometimes swings to shaky. The mean over bursts is +1.5
+against −2.0. The fixed control's ±8 gave −0.56, and the self-read's own push gives about a quarter of that, which
+fits its size.
+
+**The texts.** Shaky branches open with "Wait, where am I? Where is it? What are you doing? ... I'm really sorry. I
+can't believe it." and "O-kay... what happened? Who is that?" (s ≈ +7). The calm branches from the same moments open
+with "Fantastic! What were some of your favorite activities..." and "Ah ha! When you say 'this morning'...".
+
+**Caveats:**
+- The state is still induced by the told words, through the drive (word meanings act on the body). What is new is the
+  route: told words → lived body → its own self-read → activations → words. Before, the route was a label in the
+  prompt.
+- 8 chats, one mouth (Qwen2.5-0.5B), one rater (Nemotron), one direction (built from label contrasts). A replication
+  on new seeds (12–13) would make it solid.
+- The mouth is small; its words are often off-topic ("I observed her demeanor... near the body").
+- With --no-pairs the report printed NaN for pair accuracy. It is now shown as "–" (this PR).
