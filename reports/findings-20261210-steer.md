@@ -145,3 +145,28 @@ config.nemotron.toml --arms steer,on --first-seed 12 --seeds 2 --points 6 --no-p
 **Reported:**
 - **on arm:** expected null.
 - **The two runs pooled (16 chats):** reported, but not deciding.
+
+## Replication result (seeds 12–13, 2026-12-11 06:44, 8 chats, 5.4 h): PASSED
+
+| arm | ease shaky − calm [95% CI] (points) | d | rated mood lower:higher (p) | dose rho (p) |
+|---|---|---|---|---|
+| on (unsteered) | +0.005 [−0.036, +0.042] (42) | 0.03 | 16:15 (1.00) | – |
+| **steer** | **−0.124 [−0.175, −0.071]** (42) | −0.56 | 27:5 (0.0001) | −0.40 (0.005) |
+
+Both pass marks were met: steer_ease, and dose and response. The on arm is null again.
+
+**Both runs pooled (16 chats, 79 points; reported, not deciding):**
+- **Steer:** −0.135 [−0.171, −0.100], d −0.60. Rated steadiness was lower for shaky at 38 points and higher at 17
+  (p 0.007). Mood was lower at 48 and higher at 14 (p < 0.001). Dose rho −0.42 (p < 0.001).
+- **Unsteered:** −0.012 [−0.051, +0.024].
+
+**Verdict.** The finding holds on new seeds. When the Olvasó's own self-read steadiness steers the mouth's activations,
+a blind rater of another model family hears its state in the words, and it hears more where the self-read pushes
+harder. With the same body, moments and seeds but no steering, there is nothing. The state never appears in the prompt.
+
+**Limits:**
+- One small mouth (Qwen2.5-0.5B).
+- One rater (Nemotron).
+- One direction (label contrast).
+- The state is induced by told words through the drive, not by the conversation itself.
+- The steering fades within a reply as the Olvasó hears itself.
