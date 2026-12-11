@@ -242,8 +242,10 @@ def _boot(convs, stat, boot=2000, seed=0):
         x = stat(smp)
         if x is not None and not np.isnan(x):
             bs.append(x)
-    lo, hi = (np.percentile(bs, [2.5, 97.5]) if bs else (float("nan"), float("nan")))
-    return dict(value=None if v is None else round(float(v), 3), ci=[round(float(lo), 3), round(float(hi), 3)])
+    if not bs:                                         # e.g. no pair judge (--no-pairs): nothing to report, not NaN
+        return dict(value=None if v is None or np.isnan(v) else round(float(v), 3), ci=[None, None])
+    lo, hi = np.percentile(bs, [2.5, 97.5])
+    return dict(value=None if v is None or np.isnan(v) else round(float(v), 3), ci=[round(float(lo), 3), round(float(hi), 3)])
 
 
 def _acc(arm, min_words=0):
@@ -322,6 +324,25 @@ def measure(convs, arm, boot=2000, seed=0):
                 pairs_for_80pct=need(float(d.mean()), sd))
 
 
+def dose(convs, arm="steer", perms=5000, seed=0):
+    """Dose and response, per point: does a bigger gap in how hard the two branches were steered (shaky − calm, mean
+    over bursts) go with a bigger gap in rated ease? Spearman rho, one-sided permutation p (expected: negative)."""
+    x, y = [], []
+    for c in convs:
+        for pt in c["points"]:
+            r = pt["replies"].get(arm)
+            if r and r["shaky"].get("rating") and r["calm"].get("rating") and r["shaky"].get("steer") and r["calm"].get("steer"):
+                x.append(np.mean(r["shaky"]["steer"]) - np.mean(r["calm"]["steer"]))
+                y.append(ease(r["shaky"]["rating"]) - ease(r["calm"]["rating"]))
+    if len(x) < 4:
+        return None
+    rank = lambda v: np.argsort(np.argsort(v, kind="stable"), kind="stable")
+    rho = lambda a, b: float(np.corrcoef(rank(a), rank(b))[0, 1])
+    r0, rng = rho(x, y), np.random.default_rng(seed)
+    p = float(np.mean([rho(x, rng.permutation(y)) <= r0 for _ in range(perms)]))
+    return dict(n=len(x), rho=round(r0, 3), p=round(p, 4))
+
+
 def analyse(convs):
     res = dict(arms={})
     for arm in _arms(convs):
@@ -370,16 +391,18 @@ def analyse(convs):
               for c in ("shaky", "calm")}
         if sc["shaky"] and sc["calm"]:
             A["steer"]["mean_steer"] = {c: round(float(np.mean(v)), 3) for c, v in sc.items()}
+        A["steer"]["dose"] = dose(convs)
     if "on" in A:
         v = A["on"]["accuracy"]
-        res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] > 0.5)
+        res["pass"]["on"] = bool(v["value"] is not None and v["value"] >= 0.60 and v["ci"][0] is not None and v["ci"][0] > 0.5)
     if "on" in A:                                     # the confirmation run's primary measure (written down first)
         m = A["on"]["rated_mood"]
         res["pass"]["mood_on"] = bool(m["p"] is not None and m["p"] < 0.05 and m["shaky_lower"] > m["shaky_higher"])
     if "off" in A:
         m = A["off"]["rated_mood"]
         res["pass"]["mood_off_null"] = bool(m["p"] is None or m["p"] >= 0.05)
-        res["pass"]["off_at_chance"] = bool(A["off"]["accuracy"]["ci"][0] <= 0.5 <= A["off"]["accuracy"]["ci"][1])
+        res["pass"]["off_at_chance"] = bool(None in A["off"]["accuracy"]["ci"]
+                                            or A["off"]["accuracy"]["ci"][0] <= 0.5 <= A["off"]["accuracy"]["ci"][1])
     if "relay" in A:
         res["pass"]["relay_sensitive"] = bool(A["relay"]["accuracy"]["value"] is not None
                                               and A["relay"]["accuracy"]["value"] >= 0.75)
@@ -414,6 +437,11 @@ def report(res, meta):
         L += ["", "Bursts kept from the hesitant or terse voice, shaky / calm: " + ", ".join(
             f"{a} {f(res['arms'][a]['voices']['hesitant_or_terse']['shaky'])} / "
             f"{f(res['arms'][a]['voices']['hesitant_or_terse']['calm'])}" for a in res["arms"] if "voices" in res["arms"][a])]
+    if "steer" in res["arms"] and res["arms"]["steer"].get("dose"):
+        ds, ms = res["arms"]["steer"]["dose"], res["arms"]["steer"].get("mean_steer", {})
+        L += ["", f"Steering push (multiplier × s, mean over bursts) shaky {ms.get('shaky')} / calm {ms.get('calm')}. "
+              f"Dose and response: bigger steering gap ~ bigger ease gap, Spearman rho {ds['rho']} (n {ds['n']}, "
+              f"one-sided permutation p {ds['p']})."]
     p = res["pass"]
     L += ["", "Pass marks: " + ", ".join(f"{k} {'yes' if v else 'no'}" for k, v in p.items()), ""]
     return "\n".join(L) + "\n"
