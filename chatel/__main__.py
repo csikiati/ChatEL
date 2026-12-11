@@ -235,6 +235,8 @@ def cmd_m3(cfg, a):
         if a.steer_config:
             from . import steer
             scfg = config.load(a.steer_config)["steer"]
+            if a.multiplier is not None:
+                scfg = dict(scfg, multiplier=a.multiplier)
             mouth = steer.make(scfg, voices, a.temp)
             say(f"steering direction: {mouth.backend.info}")
             mname = f"{scfg.get('model')} (steered at layer {mouth.backend.layer}, multiplier {mouth.multiplier})"
@@ -387,6 +389,7 @@ def main(argv=None):
                      "with --steer-config: steer (its own self-read steers the mouth), fixed (the told condition does)")
     m3p.add_argument("--ask", action="store_true", help="M4: at each point the person asks how it is (self-report); "
                      "arms: steer, on, relay, false (steered, with the opposite label)")
+    m3p.add_argument("--multiplier", type=float, help="override [steer] multiplier for this run")
     m3p.add_argument("--steer-config", help="config whose [steer] is a local steered mouth (config.steer.toml)")
     m3p.add_argument("--points", type=int, default=2, help="branch points per chat (2: turns 6 and 13; more: spread over 3 to 13)")
     m3p.add_argument("--no-pairs", action="store_true", help="skip the pair judge (ratings only; halves the rater calls)")
