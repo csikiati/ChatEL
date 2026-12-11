@@ -1,4 +1,4 @@
-# ChatEL
+# ChatEL - experimental - work in progress
 
 [![tests](https://github.com/csikiati/chatel/actions/workflows/tests.yml/badge.svg)](https://github.com/csikiati/chatel/actions/workflows/tests.yml)
 
