@@ -128,3 +128,20 @@ with "Fantastic! What were some of your favorite activities..." and "Ah ha! When
   on new seeds (12–13) would make it solid.
 - The mouth is small; its words are often off-topic ("I observed her demeanor... near the body").
 - With --no-pairs the report printed NaN for pair accuracy. It is now shown as "–" (this PR).
+
+## Replication, written before it runs (2026-12-11)
+
+**Attila's choice:** "Replicate on seeds 12-13".
+
+**Command:** the same as the main run, but on new seeds: `m3 --steer-config config.steer.toml --rater-config
+config.nemotron.toml --arms steer,on --first-seed 12 --seeds 2 --points 6 --no-pairs`
+
+**Settings unchanged:** multiplier 8, the same direction file, the same rater.
+
+**Pass marks:**
+- **steer_ease (primary):** ease shaky − calm, 95% cluster CI upper bound < 0.
+- **Dose and response (secondary):** Spearman rho < 0 with one-sided permutation p < 0.05.
+
+**Reported:**
+- **on arm:** expected null.
+- **The two runs pooled (16 chats):** reported, but not deciding.
