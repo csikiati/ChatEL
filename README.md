@@ -293,13 +293,19 @@ Qwen2.5-1.5B-Instruct, which fits a 4 GB GPU) and adds a shaky-minus-calm direct
 direction is scaled by the Olvasó's own self-read steadiness. Ollama cannot do this, so the model runs in Python:
 
 ```
-.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu121
+.venv\Scripts\python -m pip install torch --index-url https://download.pytorch.org/whl/cu126
 .venv\Scripts\python -m pip install transformers accelerate
 .venv\Scripts\python -m chatel steer          # first run downloads the model (~3 GB); shows each strength
 .venv\Scripts\python -m chatel m3 --steer-config config.steer.toml --rater-config config.nemotron.toml --arms fixed --quick
 ```
 
 Plan and pass marks: reports/findings-20261210-steer.md.
+
+### M5 ablations
+
+`python -m chatel m5 reports/m3-*.json` grows a word coupling from the Olvasó's own felt changes (no lexicon) and
+compares it with the fixed NRC coupling offline. The m3 arm `prosody` is `steer` plus a sampling temperature that
+follows the same state. Pass marks and results: reports/findings-20261212-m5.md.
 
 ## Findings so far
 

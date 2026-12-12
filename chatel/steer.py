@@ -61,6 +61,8 @@ class SteeredMouth(OllamaRaw):
         self.mode = "none"
         self.s = 0.0
         self.last_scale = 0.0
+        self.prosody = 0.0        # M5: > 0 also sets the sampling temperature from s (arm 'prosody'; a designer map)
+        self.last_temp = temperature
 
     def set_state(self, reader):
         """Called by the Speaker before each burst. Only the scalar s leaves the Olvasó; it never becomes words."""
@@ -69,9 +71,14 @@ class SteeredMouth(OllamaRaw):
         else:
             self.s = dict(shaky=1.0, calm=-1.0).get(self.mode, 0.0)
         self.last_scale = round(self.multiplier * self.s, 4)
+        self.last_temp = self.temp_for(self.s)
+
+    def temp_for(self, s):
+        """Prosody: shakier = hotter sampling, calmer = cooler, temperature + k·s clipped to 0.6..1.4."""
+        return round(float(min(1.4, max(0.6, self.temperature + self.prosody * s))), 4) if self.prosody else self.temperature
 
     def _generate(self, prompt, seed, num_predict):
-        return self.backend.generate(prompt, seed, num_predict, self.temperature, self.multiplier * self.s)
+        return self.backend.generate(prompt, seed, num_predict, self.temp_for(self.s), self.multiplier * self.s)
 
 
 class HFBackend:

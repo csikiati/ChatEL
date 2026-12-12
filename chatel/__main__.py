@@ -401,6 +401,9 @@ def main(argv=None):
     m3p.add_argument("--words", type=int, default=8)
     m3p.add_argument("--bursts", type=int, default=6)
     m3p.add_argument("--out", default="reports")
+    m5p = sub.add_parser("m5", help="M5 offline: learned vs fixed word coupling (corpus: replies in M3/M4 JSON files)")
+    m5p.add_argument("files", nargs="+", help="m3-*.json / m4-*.json files whose replies are the corpus")
+    m5p.add_argument("--out", default="reports")
     stp = sub.add_parser("steer", help="the steered mouth: build its direction and show what it says at each strength")
     stp.add_argument("--steer-config", default="config.steer.toml")
     stp.add_argument("--multipliers", default="0,2,4,8")
@@ -459,6 +462,17 @@ def main(argv=None):
         for k in r2:
             print(f"  {k:10s} {r2[k]:6.3f}  {r2w[k]:6.3f}")
         print("written to", selfread.WEIGHTS)
+        return 0
+    if a.cmd == "m5":
+        import json
+        import time
+        from . import m5
+        res, lex = m5.coupling(a.files)
+        os.makedirs(a.out, exist_ok=True)
+        path = os.path.join(a.out, time.strftime("m5-coupling-%Y%m%d-%H%M%S.json"))
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(result=res, learned=lex), f, indent=1)
+        print("pass marks:", res["pass"], "->", path)
         return 0
     if a.cmd == "probe":
         from . import probe

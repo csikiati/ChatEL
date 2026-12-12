@@ -834,3 +834,38 @@ def test_m4_self_report_bench():
             r["rating"] = dict(r.get("rating") or {}, mood=r["state"]["true"], steadiness=r["state"]["true"])
     assert m3.nested(convs, "steer")["rho"] > 0.99
     assert "M4 self-report" in m3.report(res, dict(stamp="t", mouth="m", rater="r", convs=1, ask=m3.ASK))
+
+
+def test_m5_prosody_arm_and_learned_coupling():
+    """M5: the prosody arm steers like 'steer' and also sets the temperature from s (bounded, only in that arm); the
+    learned coupling is a word map the Resonance uses in place of the fixed lexicon."""
+    from chatel import m3, m5
+    from chatel.mouth import VOICES
+    from chatel.steer import SteeredMouth
+    temps = []
+
+    class StubBackend:
+        name = "stub"
+        def generate(self, prompt, seed, num_predict, temperature, scale):
+            temps.append((scale, temperature))
+            return ("I... I am not sure, " if scale > 0 else "Yes, I am here, ") + f"number {seed % 97} now."
+    m = SteeredMouth(StubBackend(), multiplier=4.0, voices=VOICES)
+    convs = m3.live(m, ["emotions_en"], [1], dict(k=5, words=8, max_bursts=1, draws=1), arms=["steer", "prosody"])
+    assert m.prosody == 0.0
+    pt = convs[0]["points"][0]["replies"]
+    assert all(0.6 <= pt["prosody"][c]["temp"] <= 1.4 for c in ("shaky", "calm")) and "temp" not in pt["steer"]["shaky"]
+    assert any(t != 1.0 for _, t in temps) and all(t == 1.0 for s, t in temps if s == 0.0)
+    m3.rate_all(convs, m3.StandInRater())
+    res = m3.analyse(convs)
+    assert "m5_prosody_kept" in res["pass"] and "minus_steer" in res["arms"]["prosody"]
+    for c in convs:                                    # synthetic ratings: prosody separates more than steer
+        for pt in c["points"]:
+            for arm, gap in (("steer", 0.1), ("prosody", 0.2)):
+                for cond, sg in (("shaky", -1), ("calm", 1)):
+                    pt["replies"][arm][cond]["rating"] = dict(mood=0.5 + sg * gap / 2, steadiness=0.5 + sg * gap / 2)
+    pr = m3.paired(convs)
+    assert pr["n"] == 2 and abs(pr["mean"] + 0.1) < 1e-9 and m3.analyse(convs)["pass"]["m5_prosody_kept"]
+    lex = m5.learn(["I... I don't know, maybe, perhaps it is fine.", "Yes. The city is clear and bright."] * 3, seeds=(1,))
+    assert lex and all(-1 <= c <= 1 and -1 <= s <= 1 for c, s in lex.values())
+    g = m5.push_gap(lex, seeds=(1,), n_points=2)
+    assert g["n"] == 8
