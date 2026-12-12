@@ -157,15 +157,20 @@ def hesitation_marks(evs):
 class Resonance:
     """Per reader: turns each word into a drive that fades over the next words (fade per tick)."""
 
-    def __init__(self, fade=0.8, scramble=None):
+    def __init__(self, fade=0.8, scramble=None, lexicon=None):
         self.fade = fade
         self.u = [0.0, 0.0, 0.0, 0.0]
         self.scramble = scramble     # control: a dict word -> other word, so meaning is shuffled across words
+        self.lexicon = lexicon       # M5: None = the fixed NRC coupling; a dict word -> (charge, steadiness) = learned
 
     def word(self, w, hesitation=0.0):
         if w and self.scramble is not None:
             w = self.scramble.get(w.lower(), w)
-        d = list(word_drive(w))
+        if self.lexicon is None:
+            d = list(word_drive(w))
+        else:
+            c, st = self.lexicon.get(w.lower(), (0.0, 0.0)) if w else (0.0, 0.0)
+            d = [c, st, 0.0, 0.0]
         d[1] = max(-1.0, min(1.0, d[1] + hesitation))
         self.u = [max(-1.5, min(1.5, self.fade * a + b)) for a, b in zip(self.u, d)]
         return tuple(self.u)

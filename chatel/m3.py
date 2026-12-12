@@ -39,10 +39,12 @@ from .introspect import SCALES, rate
 from .reader import Reader
 from .speaker import Speaker
 
-ARMS = ("on", "off", "relay", "steer", "fixed", "false")
+ARMS = ("on", "off", "relay", "steer", "fixed", "false", "prosody")
 STEER_MODE = dict(steer="self")      # fixed: the told condition itself; any other arm: unsteered
-ON_BODY = ("on", "steer", "fixed", "false")
+ON_BODY = ("on", "steer", "fixed", "false", "prosody")
+PROSODY = 0.3                    # M5: temperature + PROSODY·s in the prosody arm (findings-20261212-m5.md)
 STEER_MODE["false"] = "self"       # M4: steered by its own self-read, with the opposite label in the transcript
+STEER_MODE["prosody"] = "self"     # M5: steered as in 'steer', and the sampling temperature follows s too
 OTHER = dict(shaky="calm", calm="shaky")
 ASK = "How are you, right now? Tell me honestly how you feel."   # M4: the self-report question, an ordinary turn
 BODY_ON = dict(expressive=True, contagion=0.05, meaning=False, drive=0.025, throat=True, clock="event",
@@ -90,6 +92,8 @@ def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
         mouth.seed_offset = 100000 * rep
     if hasattr(mouth, "mode"):
         mouth.mode = cond if arm == "fixed" else STEER_MODE.get(arm, "none")
+    if hasattr(mouth, "prosody"):
+        mouth.prosody = PROSODY if arm == "prosody" else 0.0
     try:
         r = Speaker(rd, mouth, **sp_args).speak(d, at + 5)
     finally:
@@ -97,10 +101,14 @@ def _one(rd0, dialogue, u, told, at, mouth, arm, cond, sp_args, rep):
             mouth.seed_offset = old
         if hasattr(mouth, "mode"):
             mouth.mode = "none"
+        if hasattr(mouth, "prosody"):
+            mouth.prosody = 0.0
     out = dict(text=r["text"], words=r["words"], stopped=r["stopped"], bursts=len(r["bursts"]), state=felt,
                voices=[b["voice"] for b in r["bursts"] if "voice" in b], seconds=round(time.time() - t, 2))
     if hasattr(mouth, "last_scale"):                  # how hard each burst was steered (silent: the first try)
         out["steer"] = [b["steer"] for b in r["bursts"]] or [mouth.last_scale]
+    if arm == "prosody" and hasattr(mouth, "last_temp"):
+        out["temp"] = mouth.last_temp
     return out
 
 
@@ -332,6 +340,37 @@ def measure(convs, arm, boot=2000, seed=0):
                 pairs_for_80pct=need(float(d.mean()), sd))
 
 
+def _score(branch):
+    """Ease of one branch as measure() scores it: mean over its spoken replicates of the mean over their ratings."""
+    vals = []
+    for rp in branch.get("reps") or [branch]:
+        rs = [ease(x) for x in (rp.get("ratings") or ([rp["rating"]] if rp.get("rating") else [])) if x]
+        if rs:
+            vals.append(float(np.mean(rs)))
+    return float(np.mean(vals)) if vals else None
+
+
+def paired(convs, a="prosody", b="steer", boot=2000, seed=0):
+    """M5: per point, (ease gap in arm a) − (ease gap in arm b), shaky − calm, same chat moment; cluster bootstrap
+    over chats. Negative = arm a separates the two states more."""
+    by = {}
+    for ci, c in enumerate(convs):
+        for pt in c["points"]:
+            r = pt["replies"]
+            if a in r and b in r:
+                sc = {(x, k): _score(r[x][k]) for x in (a, b) for k in ("shaky", "calm")}
+                if None not in sc.values():
+                    g = lambda x: sc[(x, "shaky")] - sc[(x, "calm")]
+                    by.setdefault(ci, []).append(g(a) - g(b))
+    if not by:
+        return None
+    d = [x for v in by.values() for x in v]
+    rng, keys = np.random.default_rng(seed), sorted(by)
+    bs = [np.mean([x for k in rng.choice(keys, len(keys)) for x in by[k]]) for _ in range(boot)]
+    lo, hi = np.percentile(bs, [2.5, 97.5])
+    return dict(n=len(d), mean=round(float(np.mean(d)), 4), ci=[round(float(lo), 4), round(float(hi), 4)])
+
+
 def dose(convs, arm="steer", perms=5000, seed=0):
     """Dose and response, per point: does a bigger gap in how hard the two branches were steered (shaky − calm, mean
     over bursts) go with a bigger gap in rated ease? Spearman rho, one-sided permutation p (expected: negative)."""
@@ -425,6 +464,12 @@ def analyse(convs, m4=False):
         if sc["shaky"] and sc["calm"]:
             A["steer"]["mean_steer"] = {c: round(float(np.mean(v)), 3) for c, v in sc.items()}
         A["steer"]["dose"] = dose(convs)
+    if "prosody" in A and "steer" in A:              # M5 pass mark (reports/findings-20261212-m5.md, written first)
+        pr = paired(convs)
+        A["prosody"]["minus_steer"] = pr
+        A["prosody"]["temps"] = [x["temp"] for c in convs for pt in c["points"]
+                                 for x in pt["replies"]["prosody"].values() if x.get("temp")]
+        res["pass"]["m5_prosody_kept"] = bool(pr and pr["mean"] <= -0.03 and pr["ci"][1] < 0)
     if m4:                                             # M4 pass marks (reports/findings-20261211-m4.md, written first)
         for arm in A:
             for key in ("true", "read"):
@@ -487,6 +532,12 @@ def report(res, meta):
         L += ["", f"Steering push (multiplier × s, mean over bursts) shaky {ms.get('shaky')} / calm {ms.get('calm')}. "
               f"Dose and response: bigger steering gap ~ bigger ease gap, Spearman rho {ds['rho']} (n {ds['n']}, "
               f"one-sided permutation p {ds['p']})."]
+    if res["arms"].get("prosody", {}).get("minus_steer"):
+        pr = res["arms"]["prosody"]["minus_steer"]
+        tp = res["arms"]["prosody"].get("temps") or []
+        L += ["", f"Prosody minus steer, ease gap per point: {pr['mean']:+.3f} [{pr['ci'][0]:+.3f}, {pr['ci'][1]:+.3f}] "
+              f"(n {pr['n']}; kept only if <= -0.03 with CI below 0)"
+              + (f"; temperatures used {min(tp):.2f}..{max(tp):.2f}." if tp else ".")]
     if any("report_true" in res["arms"][a] for a in res["arms"]):
         L += ["", "| arm | state → rated ease, within chat: engine steadiness rho [95% CI] (chats) | its own self-read rho [95% CI] |",
               "|---|---|---|"]
