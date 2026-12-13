@@ -309,8 +309,7 @@ follows the same state. Pass marks and results: reports/findings-20261212-m5.md.
 
 ## Findings so far
 
-**Phase II summary: [reports/phase2-findings.md](reports/phase2-findings.md)** (also as a
-[Claude Doc](https://claude.ai/artifact/A76YcQ4q99ia4s1Xj4dKyB)).
+**Phase II summary: [reports/phase2-findings.md](reports/phase2-findings.md)** 
 
 The Olvasó's own state reaches the words, but only through the mouth's insides. Choosing among the mouth's words
 does not carry it: the big live run with Laguna as the mouth was a clean null (+0.015 [-0.010, +0.045], 81 points),
