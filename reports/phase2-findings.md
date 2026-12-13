@@ -1,6 +1,6 @@
 # ChatEL Phase II findings: can the Olvasó's own state reach the words?
 
-2026-12-13 · Attila Csiki
+2026-12-13 · Attila Csiki · [Claude Doc](https://claude.ai/artifact/A76YcQ4q99ia4s1Xj4dKyB)
 
 ## Summary
 
@@ -112,11 +112,14 @@ The steering route was not in the plan. It is the "vector level" of note 1, trie
 
 | Option | What changes | First check |
 | --- | --- | --- |
+| Olvasó vs a classifier | One arm is steered by a plain sentiment score of the told text, one by the Olvasó | The Olvasó arm beats the classifier arm in following the state over time (memory, recovery, own speech) |
 | Larger steerable mouth | Qwen 1.5B–7B on a bigger GPU or a cloud GPU | Steering gate (fixed ±M) and one main run, same pass marks |
 | More dimensions | Charge and closeness directions alongside steadiness | Each one alone passes the gate; then together without cross-talk |
-| Olvasó vs a classifier | One arm is steered by a plain sentiment score of the told text, one by the Olvasó | The Olvasó arm beats the classifier arm in following the state over time (memory, recovery, own speech) |
 | Lived history | States arise in the chat itself, not from told text | Self-report ρ ≥ 0.3 on states nobody induced on purpose |
 | Usable chat | `talk` and `web` with the steered mouth | Reply time under 20 s; Attila's judgement of how it feels |
+
+The classifier comparison comes first: it decides whether the Olvasó itself, not just the told text, is doing the
+work.
 
 ## Reproducing it
 
