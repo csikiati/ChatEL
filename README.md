@@ -309,6 +309,19 @@ follows the same state. Pass marks and results: reports/findings-20261212-m5.md.
 
 ## Findings so far
 
+**Phase II summary: [reports/phase2-findings.md](reports/phase2-findings.md)** (also as a
+[Claude Doc](https://claude.ai/artifact/A76YcQ4q99ia4s1Xj4dKyB)).
+
+The Olvasó's own state reaches the words, but only through the mouth's insides. Choosing among the mouth's words
+does not carry it: the big live run with Laguna as the mouth was a clean null (+0.015 [-0.010, +0.045], 81 points),
+while a told label did show. Steering does: its self-read steadiness scales a shaky-or-calm direction in a local
+Qwen2.5-0.5B, and a blind Nemotron rater hears it (rated ease -0.149, -0.124 and -0.127 on three sets of seeds, each
+CI below 0; the unsteered mouth is null). Asked "how are you?", its answer follows what it lives (M4, rho 0.67), and at
+multiplier 12 it does so even against a false label in the transcript. In the M5 ablations a learned word coupling
+does not replace the fixed lexicon, and a sampling temperature that follows the state adds nothing that can be told
+from 0. Written up in `reports/`: `findings-20261209-m1.md`, `-m2.md`, `-m3.md`, `-innerlife.md`,
+`findings-20261210-measure.md`, `-m3big.md`, `-steer.md`, `findings-20261211-m4.md` and `findings-20261212-m5.md`.
+
 **Phase I summary: [reports/phase1-findings.md](reports/phase1-findings.md).**
 
 Written up in `reports/`: `findings-20261205-run1.md` and `-run2.md` (step 4: plain Qwen against Qwen with an
