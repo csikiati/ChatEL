@@ -14,7 +14,7 @@ The three findings that matter:
    steadiness and effort (held-out R² 0.84, 0.70 and 0.90 within a run). It does not track contact (0.08).
 2. **The self-report is relay.** In the decoy test on Laguna, a false label alone moved the answer to "how are you,
    inside?" 16:3 (p = .004), as much as the real state with its label (17:2). The real state with no label or a
-   masking label moved nothing (8:6, 6:9).
+   masking label moved nothing (6:9, 8:6).
 3. **No other route carries the state into speech.** Four attempts were tried: choosing replies by fit, coupling its
    speech to its body, a fixed tone menu, and a sense for what words mean. Each was checked against blind ratings,
    and every result stayed at chance. The cause is the engine: its effects on text are small against its own noise
