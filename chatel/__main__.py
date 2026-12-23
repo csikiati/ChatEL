@@ -207,7 +207,7 @@ def _scripts(given):
 
 
 def cmd_m3(cfg, a):
-    from . import m3
+    from . import m3, meaning
     from . import llm as llm_mod
     from .mouth import OllamaRaw, Recorded, VOICES
     say = lambda m: print(m, flush=True)
@@ -221,6 +221,7 @@ def cmd_m3(cfg, a):
         res, path = m3.rate_and_report(a.rate, rater, say)
         print("written to", path)
         return 0
+    say(f"lexicon {meaning.info()}")                 # before the model loads: stops here if NRC is not installed
     scripts = ["emotions_en", "philosophy_en", "reading_en", "rhythm_en"]
     s0 = a.first_seed if a.first_seed is not None else cfg["olvaso"]["seed"]
     seeds = [s0 + k for k in range(a.seeds)]
@@ -334,6 +335,15 @@ def cmd_introspect(cfg, a):
 
 
 def main(argv=None):
+    from .meaning import LexiconMissing
+    try:
+        return _main(argv)
+    except LexiconMissing as ex:
+        print(f"stopped: {ex}")
+        return 2
+
+
+def _main(argv=None):
     p = argparse.ArgumentParser(prog="python -m chatel", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", help="settings file (default: config.toml here)")
@@ -404,6 +414,9 @@ def main(argv=None):
     m5p = sub.add_parser("m5", help="M5 offline: learned vs fixed word coupling (corpus: replies in M3/M4 JSON files)")
     m5p.add_argument("files", nargs="+", help="m3-*.json / m4-*.json files whose replies are the corpus")
     m5p.add_argument("--out", default="reports")
+    rv = sub.add_parser("rival", help="offline: the Olvasó's steering against a word counter with the same 'usual'")
+    rv.add_argument("--out", default="reports")
+    rv.add_argument("--starts", type=int, default=8, help="starts of the counter's fit (0: the short search of the first run)")
     stp = sub.add_parser("steer", help="the steered mouth: build its direction and show what it says at each strength")
     stp.add_argument("--steer-config", default="config.steer.toml")
     stp.add_argument("--multipliers", default="0,2,4,8")
@@ -473,6 +486,10 @@ def main(argv=None):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(dict(result=res, learned=lex), f, indent=1)
         print("pass marks:", res["pass"], "->", path)
+        return 0
+    if a.cmd == "rival":
+        from . import rival
+        rival.run(a.out, lambda m: print(m, flush=True), a.starts)
         return 0
     if a.cmd == "probe":
         from . import probe

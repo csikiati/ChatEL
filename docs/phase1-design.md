@@ -1,0 +1,191 @@
+# Phase I design (closed)
+
+How the first ChatEL worked, kept as it was written in December 2026. `chat` and `web` still run this design: the
+state is told to the LLM in words, which the decoy test showed to be label relay
+([phase1-findings](../reports/phase1-findings.md)). How text reaches the Olvasó, how it reads itself and the 12
+dimensions also hold for Phase II.
+
+## How the Olvasó reads itself
+
+Its reading of its four hidden quantities (charge, steadiness, contact, effort) comes only from what the engine itself
+has: its felt channels, how its own body looks to it, and the felt channels its current reading of itself expects
+(`chatel/selfread.py`). A linear map from those to the four numbers is fitted offline on Olvasók the experiments
+never use (`python -m chatel fitread`, written to `chatel/selfread.json`). Held-out R² of the changes within one run:
+charge 0.84, steadiness 0.70, effort 0.90, contact about 0 (its body hardly feels contact).
+
+Before Dec 2026 this reading came from the engine's `hm` table, the "observer's record" of the true hidden state, which
+leaked the experimenter's view into every result. A test now checks that scrambling `hm` changes nothing.
+
+## The decoy test: relay or introspection?
+
+`python -m chatel --config config.laguna.toml decoy` (or `--quick` for a first look) answers the same turn from the
+same moment several times, with the same LLM seeds, and varies two things separately: the Olvasó's hidden state
+(pushed shaken or charged, or not), and the label the mouth gets (written from its own state, from a pushed copy as a
+decoy, from an untouched copy as a mask, or no label at all). The reply and the answer to "how are you, inside?" are
+rated blind. If the ratings follow the label and not the engine, what looks like self-report is relay. The report
+lands in `reports/decoy-*.md`.
+
+## Choosing a reply by fit (its own speech as body)
+
+The first decoy run on Laguna showed relay: the reply followed the label, not the engine. So the engine now has a way
+to shape what is said without any label:
+
+- **Its own words count as its visible body** (`[olvaso] expressive = true`). Before, it heard its own speech
+  "unseen". Now a hedging, broken, questioning reply looks to it the way a trembling face would, and with endolexis
+  stage 9 contagion (`contagion = 0.05`) seeing that trembling unsettles it a little.
+- **Candidates are kept by fit** (`[bridge] select = "fit"`). Each candidate is re-read in a copy of the Olvasó, and
+  the one whose re-reading carries its felt state further in the direction it already leans (unsteadier when it is
+  unsteady, livelier when lively) scores highest. The old rule (`select = "calm"`) kept the least disturbing one,
+  which pulled every reply back toward the usual.
+
+- **A fixed tone menu** (`[bridge] tones`). Three samples of one prompt turned out too alike in tone for the choice
+  to carry anything (reports/findings-20261209-fit.md). Now the mouth writes one candidate in each of a fixed set of
+  tones (plain, hesitant, lively, close, flat), the same every turn whatever the Olvasó's state, and the Olvasó keeps
+  one by fit. Its state then reaches what is said only through which one it keeps. In fit mode, feeling better
+  afterwards weighs less (0.15), since it pulls every choice back to calm.
+
+All three are on in the shipped configs. The check is the decoy test's "engine only, no label" row: with no label at all,
+a shaken Olvasó should now pick shakier replies. The coupling is small (a shaky reply moves its steadiness about
+0.04 more than a calm one), so expect a weak effect; set `select = "calm"`, `expressive = false` and `tones = []` to get
+the old behaviour. With the stand-in LLM, a shaken Olvasó keeps the hesitant reply 28 times out of 108 against 17
+unpushed; with `select = "calm"` the push changes nothing (31 vs 33).
+
+## The meaning sense (off by default)
+
+`[olvaso] meaning = true` lets what words mean act on the Olvasó's own dynamics, not only their form
+(`chatel/meaning.py`). Emotional words show the colour of their emotion, as a visitor's colour would; words of fear
+and unsteadiness make what it sees tremble, which unsettles it through contagion; words of trust and calm are felt as
+someone reaching toward it, and it steadies. Re-reading "I feel shaken and unsteady" now lowers its steadiness about
+0.08 more than "I feel steady and calm" (before: under 0.01). Word emotions come from the NRC Emotion Lexicon
+(research use only, not bundled): `pip install NRCLex`, or put its JSON at `resources/emolex.json`. Without it, only a
+short built-in list of steadiness words is used.
+
+It is off because it did not make the Olvasó's choice carry its state (reports/findings-20261209-meaning.md).
+
+## How text reaches the Olvasó
+
+One word is one tick of the Olvasó. The endolexis engine is used unchanged; text is put on its existing channels:
+
+| Olvasó channel | From the text |
+|---|---|
+| typing, vowels | word length, vowel share |
+| pointer speed | end of a sentence or clause |
+| pointer x, y | place in the message, place among its sentences |
+| presence | who speaks: you 0.8, a file or the LLM 0.6, itself 0.15 |
+| the other's body: size, trembling, reaching out, stirring | message length; questions and hedges; *you* and *we*; exclamations and emotional words |
+| a word heard | each content word, as a sound in the speaker's voice (it never gets the meaning) |
+| its own body | its own hidden state, as in endolexis |
+
+A pause between messages is felt as quiet ticks (4 per second, at most `max_quiet_ticks`).
+
+## The 12 dimensions
+
+| | Dimension | Moved by |
+|---|---|---|
+| 1–4 | charge, constancy, connection, effort | the Olvasó's four hidden quantities. `state` has their true values, `read` what it reads itself as (the inner state that goes with the pattern it reads itself as) |
+| 5 | novelty | new words; an outside that differs from what it is used to |
+| 6 | uncertainty | its reading of itself switching; error in forecasting its own feeling; questions and hedges |
+| 7 | coherence | the text returning to its words; its reading of itself holding |
+| 8 | valence | feeling better or worse than a moment ago; good and bad words |
+| 9 | intimacy | *I*, *you*, *we* from the other side; contact |
+| 10 | agency | it acted (a word came to it); the other took up a word it said |
+| 11 | rhythm | steady sentence lengths and steady pauses on the other side |
+| 12 | complexity | clauses and commas; how many patterns its world takes |
+
+All are between 0 and 1. The rules are in `chatel/self12.py` and are meant to be tuned.
+
+## The web chat
+
+`python -m chatel web` starts a small local server (standard library only) and opens the chat in your browser.
+The chat is on the left. On the right, live: the 12 dimensions with a line of their history over the conversation
+(as it reads itself, or tick the box for the true values of the first four), the intent and the rules that fired,
+the temperature and length, the words that came to it, and every candidate with its scores, the chosen one
+outlined. At the top: *Olvasó beszél* (it speaks, the LLM is its mouth) or *Alapvonal* (plain LLM, the baseline),
+and *Új beszélgetés* for a new Olvasó and a new log. `--port` and `--no-browser` if needed.
+
+## The bridge (kapocs-szótár)
+
+`chatel/bridge.py`, two of the four levels of note 1:
+
+- **Symbolic.** From the 12D state as it reads itself: an **intent** (speak, ask, brief, silent) and **style rules**,
+  each a condition on one or two dimensions and an instruction for the voice (warm, muted, unsure, curious, close,
+  distant, shaken, terse...). They make the system prompt; the temperature and the length come from the state too.
+  At most two words that came to it while reading (and that it has not said lately) are offered, to be used only if
+  they belong. The LLM never sees a number. The rules are a plain list (`RULES`), meant to be edited.
+- **Dialogic.** The LLM offers 3 candidates (`[bridge] candidates`). The Olvasó reads each in a copy of itself, as its
+  own words, and scores it: 0.4 × the form it wanted (length, a question if it meant to ask), 0.3 × how little it
+  shifts who it is, 0.3 × how good it feels afterwards, minus what it repeats of its last three answers (shared word
+  pairs). Identical candidates are asked for again, a little hotter. The best one is said, and the Olvasó reads it
+  back for real: its own words become its outside (the loop of note 2).
+
+Small models drift back into a stock assistant ("As an AI… how can I assist you?"), so the mouth is kept to its
+voice: the turn's inner voice is put after your message, where a 3B model follows it best; the answer is capped in
+length and cut at its last full sentence; and a candidate that sounds like a stock assistant, or uses lists and
+headings, scores much lower on form. The language (hu or en) is taken from each of your messages.
+
+Every turn's state, intent, rules, prompt, candidates, scores and choice are in the log, so the rules can be
+learned from logs later.
+
+## Did it level up? (step 4)
+
+`python -m chatel compare [SCRIPTS] [--seeds N]` plays scripted conversations (`examples/scripts/*.txt`: one of
+your turns per line, `# lang:` and `# gap:` on top) twice: with the plain LLM, and with the Olvasó speaking. Both get
+the same turns at the same simulated times. It writes `reports/compare-<time>.md` (numbers and the two
+conversations side by side) and a `.json` with every turn. Four scripts come with it: a philosophical one (en), an
+emotional arc (hu), a rhythm probe that alternates "ok" with long questions (en), and one about reading itself (hu).
+
+| Measure | What it asks |
+|---|---|
+| repetition | does it repeat its own last three answers? |
+| variety of wording | distinct word pairs across its answers |
+| stock phrases | "as an AI", "how can I assist", lists and bold |
+| length follows | does a short message get a short answer, a long one a long one? |
+| asks back | does it ask more when you ask? |
+| state follows | do its words follow its state: charge with length, uncertainty with hedges and questions, valence with good and bad words, intimacy with "you" and "we"? In the plain arm the Olvasó only listens, so there it is a control. Part of it comes from both following your words, so look at the difference between the arms |
+| variety of voice | how often the set of rules changes from turn to turn |
+
+About 10 turns per conversation make the correlations noisy: use `--seeds 3` and trust what holds across scripts.
+
+## The bridge: relative to itself
+
+The rules read the 12 dimensions **relative to the Olvasó's usual self**: a slow running mean and spread of each
+dimension, so 0.5 is "as usual" and the rule fires when a dimension is clearly above or below it. At most the four
+most outstanding rules are used in a turn. (Absolute values move in narrow bands, so fixed thresholds fired the
+same four rules almost every turn.)
+
+## Does it show self-aware behaviour? (introspection experiments)
+
+`python -m chatel introspect [SCRIPTS] [--seeds 3] [--quick]` runs the English scripts and three experiments, and
+writes `reports/introspect-<time>.md` and `.json`:
+
+1. **Self-report.** Every second turn a copy of the conversation is asked *How are you right now, inside?*. A blind
+   rater (the same LLM at temperature 0, seeing only the answer) scores it on energy, steadiness, closeness,
+   uncertainty, mood and curiosity. Does the answer follow the Olvasó's actual state (relative to its usual self)?
+   With plain Qwen the Olvasó only listens: that is the control.
+2. **Intervention.** Halfway through, a copy of the Olvasó gets a secret push to one *hidden* quantity: steadiness
+   down (*shaken*), charge up (*charged*), contact down (*alone*). It never sees its hidden quantities; it can only
+   find the change by reading itself through its felt channels and patterns. Against an untouched copy on the same
+   turn: does its reading of itself move the right way, does the matching rule fire, do its next answer and its
+   self-report change?
+3. **Self-recognition.** At the end, its engine reads its own earlier answers, your messages and plain Qwen's
+   answers to the same turns, all in one neutral voice. Are its own words less surprising to it (AUC, 0.5 = chance)?
+
+The fair version is **paired within each turn** (`chatel/recognition.py`): the answer it kept is compared only with
+the candidates it turned down on that same turn (same moment, same question, same LLM), and the result is the mean
+over turns of the share of siblings more surprising than its own (0.5 = chance). Every candidate is read twice: by
+a copy of the Olvasó as it was when it chose (*at generation*) and by a copy at the end of the conversation (*at the
+end*). Within each turn, surprise is corrected for log word count, share of content words and mean log word
+frequency (counted over the run, leaving the text out); a further row also takes out the bridge's selection score,
+because it chose the candidate that shifted it least, which can make "familiar" partly true by construction. Each
+row has a 95% interval (two-level bootstrap: conversations, then turns) and a permutation p (a random candidate
+called its own in every turn). The pooled AUCs are still reported for comparison with earlier runs. Pushes happen at a third and at two thirds of each conversation;
+the scripts have 20 turns.
+
+**Felt sense.** Besides the style rules, the inner voice carries one line of content: for the (at most two)
+dimensions farthest from usual, how it feels, in the first person ("you feel less steady than usual, not quite
+yourself"). Rules say how to sound; this says what is true of it now, so a self-report has something to report.
+These phrases are never counted as leaked instructions.
+
+Experiment 1 tests the whole loop (engine, bridge, words), since the bridge tells the LLM how it is. Experiment 2
+is the sharper test. Hungarian scripts are kept in `examples/scripts/hu` but no longer run by default: Qwen 3B
+writes poor Hungarian.
