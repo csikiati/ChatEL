@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import llm, meaning
 from .bridge import speak
+from .mouth import join
 from .reader import Reader
 from .self12 import DIMS, HU
 from .speaker import Flow
@@ -48,15 +49,18 @@ class Session:
 
     def _speak(self, at):
         """The steered mouth says its reply a few words at a time; `live` grows as it does."""
-        self.live = dict(text="", pushes=[])
+        self.live, t, first = dict(text="", pushes=[]), time.monotonic(), []
 
         def words(c, push, _):
-            self.live = dict(text=(self.live["text"] + " " + c).strip(), pushes=self.live["pushes"] + [[c, push]])
+            first.append(time.monotonic() - t)
+            self.live = dict(text=join(self.live["text"], c), pushes=self.live["pushes"] + [[c, push]])
         self.mouth.mode, self.mouth.seed_offset = "self", 100000 * self.turn
         try:
             r = Flow(self.rd, self.mouth).speak([("you" if m["role"] == "user" else "self", m["content"]) for m in self.hist],
                                                 at, words)
             self.pushes = self.live["pushes"]
+            self.rd.note(kind="reply", seconds=round(time.monotonic() - t, 2), first=round(first[0], 2) if first else None,
+                         bursts=len(r["bursts"]), stopped=r["stopped"])
         finally:
             self.live = None
         return r["text"]

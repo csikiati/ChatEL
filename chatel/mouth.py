@@ -105,7 +105,8 @@ class OllamaRaw:
         again with another seed. ("", True): the model has nothing to add."""
         prompt = transcript(dialogue, prefix)
         for j in range(tries):
-            c, ended = take(self._generate(prompt, self.seed_offset + 1000 * step + j, int(words * 2)), words)
+            c, ended = take(self._generate(prompt, self.seed_offset + 1000 * step + j, int(words * 2)), words,
+                            colon=prefix.rstrip().endswith(":"))
             if not c:
                 if ended and prefix:
                     return "", True
@@ -182,20 +183,30 @@ def fresh(text, prefix):
     return not g or len(g & _grams(prefix)) <= len(g) / 2
 
 
-def take(text, words):
+def take(text, words, colon=False):
     """The first `words` words of a continuation, and whether the line really ended there (a new line, the other
     speaker's turn, or nothing at all). Text that merely stops short was cut off by the token limit: its last word may be
-    half a word, so it is left for the next call."""
-    text = text.lstrip(" ")
-    head = text.split("\n")[0]
+    half a word, so it is left for the next call. A line that ends in a colon promises more ("a simple math problem:"), so
+    it runs on into the next one; colon: what it said before this ends in one."""
+    head, nl, rest = text.strip(" ").partition("\n")
+    while nl and (head.rstrip().endswith(":") or (colon and not head.strip())):
+        more, nl, rest = rest.lstrip().partition("\n")
+        head = head.rstrip() + " " + more
+        if not more.strip():
+            break
     m = TURN.search(head)
-    closed = m is not None or "\n" in text or not text.strip()
+    closed = m is not None or bool(nl) or not text.strip()
     w = (head[:m.start()] if m else head).split()
     if len(w) > words:
         return " ".join(w[:words]), False
-    if not closed and len(w) > 1 and w[-1][-1] not in ".!?…":
+    if not closed and len(w) > 1 and w[-1][-1] not in ".!?…:":
         w = w[:-1]
     return " ".join(w), closed
+
+
+def join(said, more):
+    """What it said and the next few words, with no space before a comma or a full stop."""
+    return (said + ("" if re.match(r"[.,;:!?…)]", more) else " ") + more).strip()
 
 
 def cut(text, words):

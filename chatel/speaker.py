@@ -15,6 +15,7 @@ import numpy as np
 
 from endolexis.rng import ORng
 
+from .mouth import join
 from .textsense import word_events
 
 
@@ -141,7 +142,7 @@ class Flow:
             self.rd.note(kind="flow", **rec)
             if on_words:
                 on_words(c, push, not prefix)
-            prefix = (prefix + " " + c).strip()
+            prefix = join(prefix, c)
             if ended:
                 stopped = "end"
                 break

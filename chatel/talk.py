@@ -8,7 +8,7 @@ The body settings come from [olvaso] (drive, throat, clock, hesitation); if the 
 import os
 import time
 
-from .mouth import OllamaRaw
+from .mouth import OllamaRaw, join
 from .reader import Reader, BODY
 from .speaker import Flow
 
@@ -89,7 +89,7 @@ def talk(cfg, a, inp=input, out=print, mouth=None):
 
         def words(c, push, start):
             first.append(time.time() - t)
-            out(("olvasó> " if start else " ") + c, end="", flush=True)
+            out("olvasó> " + c if start else join("x", c)[1:], end="", flush=True)
         try:
             r = flow.speak(dialogue, time.time() - t0, words)
         except RuntimeError as ex:                    # e.g. Ollama is not running, or the GPU is out of memory

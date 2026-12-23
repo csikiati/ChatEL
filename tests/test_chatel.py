@@ -989,6 +989,16 @@ def test_take_knows_an_ending_from_a_cut():
     assert take("\n", 8) == ("", True) and take("", 8) == ("", True)
 
 
+def test_a_colon_runs_on_into_the_next_line():
+    from chatel.mouth import join, take
+    assert take("a math problem:\n\nWhat is two and two?\nUser: 4", 12) == ("a math problem: What is two and two?", True)
+    assert take("a math problem:\n", 8) == ("a math problem:", False)          # the rest comes with the next call
+    assert take("\n\nWhat is two?\n", 8, colon=True) == ("What is two?", True)
+    assert take("a math problem:\nUser: go on", 8) == ("a math problem:", True)
+    assert take("", 8, colon=True) == ("", True) and take("\n", 8, colon=True)[0] == ""
+    assert join("easier to read", ". Would you") == "easier to read. Would you" and join("a", "b") == "a b" and join("", "b") == "b"
+
+
 def test_flow_says_the_whole_line_and_steers_as_it_goes():
     from chatel.speaker import Flow
     from chatel.talk import LIVED
@@ -1061,6 +1071,7 @@ def test_web_steered_session(tmp_path, monkeypatch):
     assert [x["who"] for x in s["messages"]] == ["you", "olvaso"] and s["messages"][1]["text"].endswith("glad of it.")
     assert seen[0]["text"] == "" and seen[1]["text"].startswith("I hear you.") and app.session.live is None
     assert " ".join(w for w, _ in s["pushes"]) == s["messages"][1]["text"]
+    assert '"kind": "reply"' in open(app.session.log, encoding="utf-8").read()       # how long it took
     json.dumps(s)
     app.new("plain")
     assert app.session.mode == "plain" and app.session.mouth is None
