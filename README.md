@@ -4,14 +4,15 @@
 
 A research chat in which an **Olvasó** (the reader of [endolexis](https://github.com/csikiati/endolexis)) is the self
 in the middle, the outside world is text, and an LLM is its mouth. The question: can the Olvasó's own state reach the
-words, without the LLM being told what that state is? Experimental, work in progress.
+words, without the LLM being told what that state is? The research is closed: the
+[closing note](reports/closing-note.md) sums it up. ChatEL continues as a chat.
 
 ## Where it stands
 
 | | What was tried | Result |
 |---|---|---|
 | Phase I (closed) | The state is put into words for the LLM; the Olvasó picks among its replies | Label relay, not introspection. [Findings](reports/phase1-findings.md), [design](docs/phase1-design.md) |
-| Phase II | No state in the prompt. The Olvasó lives what words mean, speaks in bursts and keeps what does it good | Choosing among the mouth's words carries nothing live. [Findings](reports/phase2-findings.md), [design](docs/phase2-design.md) |
+| Phase II (closed) | No state in the prompt. The Olvasó lives what words mean, speaks in bursts and keeps what does it good | Choosing among the mouth's words carries nothing live. [Findings](reports/phase2-findings.md), [design](docs/phase2-design.md) |
 | Phase II, steering | One number from its self-read scales a shaky-or-calm direction in the activations of a local Qwen2.5-0.5B | A blind rater hears it (rated ease −0.149, −0.124, −0.127 in three runs; unsteered: null) |
 
 **Correction, 2026-12-23.** The live Phase II runs did not use the NRC lexicon, as was first written, but a 24-word
