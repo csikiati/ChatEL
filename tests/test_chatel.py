@@ -967,3 +967,21 @@ def test_talk_runs_a_turn_and_its_log_replays(tmp_path, monkeypatch):
     assert any(s.startswith("olvasó>") for s in said)
     n, bad = replay(str(next(tmp_path.glob("*-talk.jsonl"))))
     assert n >= 1 and not bad
+
+
+def test_rival_counter_and_verdict():
+    from chatel import rival
+    c = rival.Counter()
+    for i, t in enumerate(["Hello.", "I walk to the river.", "I am lost, falling apart, trembling."]):
+        c.read(t, "you", 20 * i)
+    assert c.scalar() > 0.2                              # shakier than its usual
+    low = c.level
+    c.read("The river.", "you", 700)
+    assert c.level > low                                 # a pause brings it back to rest
+    keys = [("s", w, n, b) for w in range(3) for n in ("a", "b") for b in ("shaky", "calm")]
+    cnt = {k: (0.5 if k[3] == "shaky" else -0.5) + 0.01 * k[1] for k in keys}
+    same = {s: {k: [cnt[k] + 0.01 * ((s + i) % 3) for i in range(3)] for k in keys} for s in range(4)}
+    assert rival.compare(same, cnt, 200)["verdict"] == "the counter is enough"
+    other = {s: {k: [v - (0.6 if k[2] == "b" and k[3] == "shaky" else 0) for v in vs] for k, vs in o.items()} for s, o in same.items()}
+    res = rival.compare(other, cnt, 200)
+    assert res["verdict"] == "the Olvasó adds something" and res["conditions"]["b"]["differs"] and not res["conditions"]["a"]["differs"]

@@ -414,6 +414,8 @@ def _main(argv=None):
     m5p = sub.add_parser("m5", help="M5 offline: learned vs fixed word coupling (corpus: replies in M3/M4 JSON files)")
     m5p.add_argument("files", nargs="+", help="m3-*.json / m4-*.json files whose replies are the corpus")
     m5p.add_argument("--out", default="reports")
+    rv = sub.add_parser("rival", help="offline: the Olvasó's steering against a word counter with the same 'usual'")
+    rv.add_argument("--out", default="reports")
     stp = sub.add_parser("steer", help="the steered mouth: build its direction and show what it says at each strength")
     stp.add_argument("--steer-config", default="config.steer.toml")
     stp.add_argument("--multipliers", default="0,2,4,8")
@@ -483,6 +485,10 @@ def _main(argv=None):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(dict(result=res, learned=lex), f, indent=1)
         print("pass marks:", res["pass"], "->", path)
+        return 0
+    if a.cmd == "rival":
+        from . import rival
+        rival.run(a.out, lambda m: print(m, flush=True))
         return 0
     if a.cmd == "probe":
         from . import probe
