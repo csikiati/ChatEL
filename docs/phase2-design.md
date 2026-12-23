@@ -20,11 +20,22 @@ build and test the body that needs, offline. Settings in `[olvaso]`, all off by 
 
 ### M2: speaking in bursts
 
-`python -m chatel talk` chats in the terminal with a local model through Ollama (the `[llm]` base_url and model).
+This is how the test benches speak (`m2`, `m3`); the chat speaks more simply, see "The steered chat" below.
 The model only continues a plain transcript; it is never told anything about the Olvasó's state. It offers a few
 continuations of up to 8 words; the Olvasó lives each through in a copy of itself and keeps the one that does it most
-good, burst by burst, or falls silent. Each line shows how many bursts it spoke, why it stopped and how long it took.
+good, burst by burst, or falls silent.
 `python -m chatel m2 reports/decoy-*.json` runs the offline bench: [reports/findings-20261209-m2.md](../reports/findings-20261209-m2.md).
+
+### The steered chat
+
+`python -m chatel --config config.steer.toml web` (or `talk`) puts the steering below into a usable chat
+(`Flow` in `chatel/speaker.py`). Choosing among five voices carried nothing live and cost most of the time, so here the
+mouth speaks in one voice: before every eight words or so the push is set from the Olvasó's self-reading, the model says
+the next words, and the Olvasó hears them as its own. A reply ends when the model ends its line, at the first sentence
+end after 30 words, or at 60. It repeats nothing from its last three replies, and sees the last 12 lines of the
+conversation. This way of speaking has not been measured; the findings are about the bench.
+
+Without a `[steer]` section `talk` speaks the same way through Ollama, unsteered.
 
 ### Steering the mouth's insides (vector level)
 

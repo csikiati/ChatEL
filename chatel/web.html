@@ -18,7 +18,7 @@
   html, body { height: 100%; margin: 0; }
   body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink);
          display: grid; grid-template-rows: auto 1fr; }
-  header { display: flex; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
   header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .02em; }
   header .sub { color: var(--muted); font-size: 13px; }
   header .sp { flex: 1; }
@@ -60,6 +60,10 @@
   .cand .sc { font-size: 11px; color: var(--muted); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
   .cand .tx { max-height: 4.6em; overflow: hidden; }
   .cand:hover .tx { max-height: none; }
+  .push { display: grid; grid-template-columns: 1fr 110px 40px; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+  .push .bar i { left: auto; }
+  .push .bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+  .push .v { font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
   .foot { font-size: 11px; color: var(--muted); word-break: break-all; margin-top: 16px; }
   @media (max-width: 860px) { main { grid-template-columns: 1fr; } aside { border-top: 1px solid var(--line); max-height: 45vh; } }
 </style>
@@ -70,8 +74,12 @@
   <span class="sub" id="sub"></span>
   <span class="sp"></span>
   <select id="mode" title="Who answers">
+    <option value="steered" id="opt-steer" hidden>Olvasó hajlítja a száját</option>
     <option value="olvaso">Olvasó beszél (LLM a szája)</option>
     <option value="plain">Alapvonal: sima LLM</option>
+  </select>
+  <select id="strength" title="Milyen erősen hajlítja az állapota a száját" hidden>
+    <option value="0">hajlítás ki</option><option value="4">gyenge (4)</option><option value="8">közepes (8)</option><option value="12">erős (12)</option>
   </select>
   <button id="new">Új beszélgetés</button>
 </header>
@@ -87,11 +95,11 @@
     <h2>Állapot · 12D</h2>
     <label class="toggle"><input type="checkbox" id="truth"> az első négy valódi értéke (nem amit magáról olvas)</label>
     <div id="dims"></div>
-    <h2>Szándék és szabályok</h2>
+    <h2 id="h-plan">Szándék és szabályok</h2>
     <div id="plan"><div class="kv">Még nem szólalt meg.</div></div>
     <h2>Szavak</h2>
     <div id="words" class="kv"></div>
-    <h2>Jelöltek</h2>
+    <h2 id="h-cands">Jelöltek</h2>
     <div id="cands"><div class="kv">—</div></div>
     <div class="foot" id="foot"></div>
   </aside>
@@ -99,7 +107,7 @@
 <script>
 const GROUP = { charge: "home", constancy: "home", connection: "home", effort: "home", novelty: "time", rhythm: "time",
   uncertainty: "epi", coherence: "epi", valence: "aff", intimacy: "soc", agency: "self", complexity: "form" };
-let S = null, busy = false;
+let S = null, busy = false, live = null;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -115,18 +123,35 @@ function spark(vals, color) {
   return `<svg viewBox="0 0 ${w} ${h}"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
 }
 
+function pushRows(pushes, strength) {
+  // right of the middle: pushed towards shaky; left: towards calm
+  const top = Math.max(1, strength || 0, ...pushes.map((p) => Math.abs(p[1])));
+  return pushes.map(([words, p]) => {
+    const w = Math.abs(p) / top * 50, left = p > 0 ? 50 : 50 - w;
+    return `<div class="push"><span>${esc(words)}</span><span class="bar"><i style="left:${left}%;width:${w}%;background:var(--${p > 0 ? "g-aff" : "g-time"})"></i></span><span class="v">${p > 0 ? "+" : ""}${p.toFixed(1)}</span></div>`;
+  }).join("");
+}
+
 function render() {
   if (!S) return;
+  const steered = S.mode === "steered";
+  $("opt-steer").hidden = !S.can_steer;
+  $("strength").hidden = !steered;
+  if (steered) $("strength").value = String(S.strength);
+  $("h-plan").textContent = steered ? "Hajlítás" : "Szándék és szabályok";
+  $("h-cands").hidden = $("cands").hidden = steered;
   $("mode").value = S.mode;
   $("sub").textContent = `${S.provider} · ${S.model}`;
   // messages
   const box = $("msgs");
   if (!S.messages.length) {
-    box.innerHTML = `<div class="empty">Olvasó nem érti a szavaidat, hanem érzi a formájukat: a ritmust, az ismétlést, a kérdéseket, a közelséget. Ebből olvassa önmagát, és ebből szólal meg.</div>`;
+    box.innerHTML = steered ? `<div class="empty">Olvasó megérzi a szavaid hangulatát, és azt is, amit ő maga mond. Amilyennek magát olvassa, úgy hajlítja a száját. Angolul beszélj hozzá.</div>`
+      : `<div class="empty">Olvasó nem érti a szavaidat, hanem érzi a formájukat: a ritmust, az ismétlést, a kérdéseket, a közelséget. Ebből olvassa önmagát, és ebből szólal meg.</div>`;
   } else {
     const name = { you: "te", olvaso: "Olvasó", llm: "LLM", error: "hiba" };
     box.innerHTML = S.messages.map((m) => `<div class="m ${m.who}"><div class="who">${name[m.who] || m.who}</div>${esc(m.text)}</div>`).join("")
-      + (busy ? `<div class="thinking">Olvasó olvas és keresi a szavait…</div>` : "");
+      + (busy ? (live && live.text ? `<div class="m olvaso"><div class="who">Olvasó</div>${esc(live.text)} …</div>`
+        : `<div class="thinking">Olvasó olvas és keresi a szavait…</div>`) : "");
   }
   box.scrollTop = box.scrollHeight;
   // dimensions
@@ -140,7 +165,11 @@ function render() {
   }).join("");
   // plan
   const w = S.why;
-  if (w) {
+  if (steered) {
+    const ps = busy && live ? live.pushes : S.pushes;
+    $("plan").innerHTML = `<div class="kv">Jobbra: feszültebb, balra: nyugodtabb a szokásosnál. A modell erről egy szót sem kap.</div>`
+      + (ps.length ? pushRows(ps, S.strength) : `<div class="kv">Még nem szólalt meg.</div>`);
+  } else if (w) {
     const p = w.plan;
     $("plan").innerHTML = `<div class="chips"><span class="chip intent">${p.intent}</span>${p.rules.map((r) => `<span class="chip">${r}</span>`).join("")}</div>
       <div class="kv">hőmérséklet ${p.temperature} · legfeljebb ${p.sentences} mondat · nyelv ${p.lang}</div>`;
@@ -148,6 +177,9 @@ function render() {
       const s = w.scores[i];
       return `<div class="cand ${i === w.chosen ? "chosen" : ""}"><div class="sc">${i === w.chosen ? "→ " : ""}${s.score.toFixed(2)} · forma ${s.form.toFixed(2)} · elmozdulás ${s.shift.toFixed(3)} · rossz érzés ${s.distress.toFixed(2)}${s.repeat !== undefined ? ` · ismétlés ${s.repeat.toFixed(2)}` : ""}${s.leak ? ` · kiszivárgás ${s.leak.toFixed(2)}` : ""}</div><div class="tx">${esc(c)}</div></div>`;
     }).join("");
+  } else if (S.mode === "olvaso") {
+    $("plan").innerHTML = `<div class="kv">Még nem szólalt meg.</div>`;
+    $("cands").innerHTML = `<div class="kv">—</div>`;
   } else if (S.mode === "plain") {
     $("plan").innerHTML = `<div class="kv">Alapvonal: az LLM magától válaszol, Olvasó csak hallgat.</div>`;
     $("cands").innerHTML = `<div class="kv">—</div>`;
@@ -161,9 +193,11 @@ async function send() {
   if (!text || busy) return;
   busy = true; $("t").value = ""; $("send").disabled = true;
   S.messages.push({ who: "you", text }); render();
+  live = null;
+  const tick = S.mode === "steered" ? setInterval(async () => { try { live = await api("/api/live"); if (busy) render(); } catch (e) {} }, 400) : 0;
   try { S = await api("/api/say", { text }); }
   catch (e) { S.messages.push({ who: "error", text: String(e) }); }
-  busy = false; $("send").disabled = false; render(); $("t").focus();
+  clearInterval(tick); busy = false; $("send").disabled = false; render(); $("t").focus();
 }
 
 $("f").addEventListener("submit", (e) => { e.preventDefault(); send(); });
@@ -171,6 +205,7 @@ $("t").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey
 $("truth").addEventListener("change", render);
 $("new").addEventListener("click", async () => { if (busy) return; S = await api("/api/new", { mode: $("mode").value }); render(); });
 $("mode").addEventListener("change", async () => { if (busy) return; S = await api("/api/new", { mode: $("mode").value }); render(); });
+$("strength").addEventListener("change", async () => { if (busy) { $("strength").value = String(S.strength); return; } S = await api("/api/strength", { strength: Number($("strength").value) }); render(); });
 api("/api/session").then((s) => { S = s; render(); });
 </script>
 </body>

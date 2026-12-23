@@ -1,6 +1,8 @@
 import json
 import os
 
+import numpy as np
+
 from chatel import Reader, DIMS, message_features, word_events
 from chatel.reader import replay
 from chatel.__main__ import main
@@ -955,18 +957,124 @@ def test_steering_hook_adds_the_scaled_direction_everywhere():
     assert np.allclose(be._hook(None, None, h), [4.0, -8.0])          # newer transformers: a bare tensor
 
 
-def test_talk_runs_a_turn_and_its_log_replays(tmp_path, monkeypatch):
-    from chatel import talk as talk_mod
-    from chatel.mouth import Recorded
-    monkeypatch.setattr(talk_mod, "OllamaRaw", lambda **_: Recorded(["I sit here and listen to the quiet rain."], seed=1))
-    lines, said = iter(["Hello, how are you?", ""]), []
+class SaysThis:
+    """A stand-in for the local model behind the steered mouth: says a fixed text on, and keeps what it was asked."""
+    name = "stand-in"
+
+    def __init__(self, text, end="\nUser: and"):
+        self.text, self.end, self.asked = text, end, []
+
+    def generate(self, prompt, seed, num_predict, temperature, scale):
+        self.asked.append(dict(prompt=prompt, seed=seed, scale=scale))
+        prefix = prompt.rsplit("Olvasó:", 1)[1].strip()
+        assert self.text.startswith(prefix)
+        rest = (self.text[len(prefix):] + self.end).split(" ")
+        return " ".join(rest[:num_predict])
+
+
+def _steered(text, **kw):
+    from chatel.steer import SteeredMouth
+    m = SteeredMouth(SaysThis(text, **kw), multiplier=8.0)
+    m.mode = "self"
+    return m
+
+
+def test_take_knows_an_ending_from_a_cut():
+    from chatel.mouth import take
+    assert take(" I am here.\nUser: so", 8) == ("I am here.", True)
+    assert take("I am here. User: so", 8) == ("I am here.", True)
+    assert take("one two three four", 3) == ("one two three", False)
+    assert take("I am list", 8) == ("I am", False)             # the last word may be half a word
+    assert take("I am here.", 8) == ("I am here.", False)
+    assert take("\n", 8) == ("", True) and take("", 8) == ("", True)
+
+
+def test_a_colon_runs_on_into_the_next_line():
+    from chatel.mouth import join, take
+    assert take("a math problem:\n\nWhat is two and two?\nUser: 4", 12) == ("a math problem: What is two and two?", True)
+    assert take("a math problem:\n", 8) == ("a math problem:", False)          # the rest comes with the next call
+    assert take("\n\nWhat is two?\n", 8, colon=True) == ("What is two?", True)
+    assert take("a math problem:\nUser: go on", 8) == ("a math problem:", True)
+    assert take("", 8, colon=True) == ("", True) and take("\n", 8, colon=True)[0] == ""
+    assert join("easier to read", ". Would you") == "easier to read. Would you" and join("a", "b") == "a b" and join("", "b") == "b"
+
+
+def test_flow_says_the_whole_line_and_steers_as_it_goes():
+    from chatel.speaker import Flow
+    from chatel.talk import LIVED
+    text = "I hear you, and I am a little afraid. The dark is close and I tremble. Stay with me tonight."
+    m = _steered(text)
+    rd = Reader(1, "en", 240, body=dict(LIVED))
+    for i, t in enumerate(["Hello there.", "I walk to the river.", "I am lost, falling apart, trembling."]):
+        rd.read(t, "you", 20 * i)
+    heard = []
+    r = Flow(rd, m).speak([("you", "I am lost, falling apart, trembling.")], 45, lambda c, push, first: heard.append((c, push, first)))
+    assert r["text"] == text and r["stopped"] == "end"
+    assert " ".join(c for c, _, _ in heard) == text and [f for _, _, f in heard] == [True] + [False] * (len(heard) - 1)
+    pushes = [b["steer"] for b in r["bursts"]]
+    assert pushes[0] > 1 and len(set(pushes)) > 1                # shaken first, and moving as it hears itself
+    assert np.allclose([a["scale"] for a in m.backend.asked][:2], pushes[:2], atol=1e-3)
+    assert not any("constancy" in a["prompt"] or "steady" in a["prompt"] for a in m.backend.asked)
+
+
+def test_flow_stops_at_a_sentence_end_when_long_enough():
+    from chatel.speaker import Flow
+    from chatel.talk import LIVED
+    text = " ".join(f"Now word{chr(97 + i)} comes with river{chr(97 + i)} and stone{chr(97 + i)}." for i in range(20))
+    r = Flow(Reader(1, "en", 240, body=dict(LIVED)), _steered(text), soft=20, hard=60).speak([("you", "Go on.")], 5)
+    assert 20 <= r["words"] <= 27 and r["text"].endswith(".") and text.startswith(r["text"])
+
+
+def test_flow_does_not_say_its_last_reply_again():
+    from chatel.speaker import Flow
+    from chatel.talk import LIVED
+    old = "The river is quiet and I sit here."
+    r = Flow(Reader(1, "en", 240, body=dict(LIVED)), _steered(old)).speak([("you", "Hi."), ("self", old), ("you", "And now?")], 5)
+    assert r["text"] == "" and r["stopped"] == "mouth"
+
+
+def test_talk_steered_runs_and_its_log_replays(tmp_path):
+    from chatel.talk import talk
+    lines, said = iter(["Hello, how are you?", "/state", "/steer 0", "/steer x", "And now?", ""]), []
 
     class A:
-        k, words, bursts = 2, 5, 2
-    assert talk_mod.talk(dict(log=dict(folder=str(tmp_path))), A, inp=lambda _: next(lines), out=said.append) == 0
-    assert any(s.startswith("olvasó>") for s in said)
+        words = 8
+
+    class Twice(SaysThis):                                       # another answer for the second turn
+        def generate(self, prompt, *a, **k):
+            self.text = "I sit here. The rain is on the roof." if "And now?" not in prompt else "Still listening to you, my friend."
+            return super().generate(prompt, *a, **k)
+    m = _steered("")
+    m.backend = Twice("")
+    assert talk(dict(log=dict(folder=str(tmp_path))), A, inp=lambda _: next(lines), out=lambda s, **_: said.append(s), mouth=m) == 0
+    all_ = " ".join(" ".join(said).split())
+    assert "The rain is on the roof." in all_ and "Still listening to you" in all_ and "steadiness" in all_
+    assert m.multiplier == 0 and m.backend.asked[-1]["scale"] == 0 and "from 0 (off) to 16" in all_
     n, bad = replay(str(next(tmp_path.glob("*-talk.jsonl"))))
-    assert n >= 1 and not bad
+    assert n >= 4 and not bad
+
+
+def test_web_steered_session(tmp_path, monkeypatch):
+    from chatel import config, web
+    monkeypatch.chdir(tmp_path)
+    m = _steered("I hear you. The rain is on the roof and I am glad of it.")
+    monkeypatch.setattr(web, "make_mouth", lambda cfg: m)
+    cfg = config.load()
+    cfg["steer"] = dict(model="stand-in")
+    app = web.App(cfg)
+    seen = []
+    generate = m.backend.generate
+    monkeypatch.setattr(m.backend, "generate", lambda *a, **k: (seen.append(app.session.live), generate(*a, **k))[1])
+    app.session.say("Hello there, how are you?")
+    s = app.session.snapshot()
+    assert s["mode"] == "steered" and s["can_steer"] and s["strength"] == 8.0
+    assert [x["who"] for x in s["messages"]] == ["you", "olvaso"] and s["messages"][1]["text"].endswith("glad of it.")
+    assert seen[0]["text"] == "" and seen[1]["text"].startswith("I hear you.") and app.session.live is None
+    assert " ".join(w for w, _ in s["pushes"]) == s["messages"][1]["text"]
+    assert '"kind": "reply"' in open(app.session.log, encoding="utf-8").read()       # how long it took
+    json.dumps(s)
+    app.new("plain")
+    assert app.session.mode == "plain" and app.session.mouth is None
 
 
 def test_rival_counter_and_verdict():
