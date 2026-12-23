@@ -11,3 +11,4 @@ apikey.txt
 *.key
 .env
 !reports/plan-*.md
+!reports/closing-note.md
