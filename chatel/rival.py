@@ -9,6 +9,7 @@ import math
 import os
 import random
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 
 import numpy as np
 
@@ -31,6 +32,13 @@ TRAIN, TEST, DRAWS = (21, 22, 23, 24), (31, 32, 33, 34, 35, 36), 3
 VISIBLE = 0.2
 
 
+@lru_cache(maxsize=4096)
+def _pushes(text, lexicon):
+    """The steadiness push of each word of a text, fading as in the body (lexicon: only the key of the cache)."""
+    evs, res = word_events(text, "en"), Resonance()
+    return tuple(res.word(ev["w"], mark)[1] for ev, mark in zip(evs, hesitation_marks(evs)))
+
+
 class Counter:
     """A leaky count of emotional words that knows what is usual for it. gain: push per word; leak: how much of the
     distance from rest is kept per word (or quiet tick); smooth: how fast its reading follows its level."""
@@ -43,9 +51,7 @@ class Counter:
     def read(self, text, speaker="you", at=None):
         if at is not None and self.last_at is not None and at > self.last_at:
             self.level = REST + (self.level - REST) * self.leak ** round((at - self.last_at) / TICK_S)
-        evs, res = word_events(text, "en"), Resonance()
-        for ev, mark in zip(evs, hesitation_marks(evs)):
-            u = res.word(ev["w"], mark)[1]
+        for u in _pushes(text, meaning.info()["name"]):
             self.level = min(1.0, max(0.0, REST + (self.level - REST) * self.leak + self.gain * u))
             self.reading += self.smooth * (self.level - self.reading)
         self.n += 1                                      # Self12._stats, for this one number
@@ -150,6 +156,38 @@ def fit(train, tries=150, seed=0):
     return best[1], best[0]
 
 
+def _start(job):
+    """One start of the converged fit: 40 random tries, then 170 small steps from the best, kept if better."""
+    seed, y, lexicon = job
+    meaning.use(lexicon)
+    keys, rnd, best, step = list(y), random.Random(seed), None, 0.3
+
+    def loss(p):
+        c = counter(p, m1.SHAKY, m1.CALM)
+        return float(np.mean([(c[k] - y[k]) ** 2 for k in keys]))
+    for i in range(210):
+        if i < 40:
+            p = (10 ** rnd.uniform(-2.3, -0.5), rnd.uniform(0.85, 0.999), 10 ** rnd.uniform(-1.7, 0))
+        else:
+            g, l, s = best[1]
+            p = (g * math.exp(rnd.gauss(0, step)), min(0.9995, 1 - (1 - l) * math.exp(rnd.gauss(0, step))),
+                 min(1.0, s * math.exp(rnd.gauss(0, step))))
+        e = loss(p)
+        better = best is None or e < best[0]
+        if better:
+            best = (e, p)
+        if i >= 40:
+            step = step * 1.15 if better else max(0.01, step * 0.97)
+    return best
+
+
+def fit_converged(train, starts=8):
+    """Added after the first run, whose search had stopped short: several starts, best training error first."""
+    y = {k: float(np.mean([np.mean(o[k]) for o in train.values()])) for k in next(iter(train.values()))}
+    with ProcessPoolExecutor(min(starts, os.cpu_count() or 1)) as ex:
+        return [(p, e) for e, p in sorted(ex.map(_start, [(s, y, meaning.info()["name"]) for s in range(starts)]))]
+
+
 def _gap(o, k):
     return o[k[:3] + ("shaky",)] - o[k[:3] + ("calm",)]
 
@@ -184,12 +222,19 @@ def compare(test, c, boot=5000):
                 verdict="the Olvasó adds something" if adds else "the counter is enough" if enough else "undecided")
 
 
-def run(out="reports", progress=print):
+def run(out="reports", progress=print, starts=0):
     import time
     progress(f"lexicon {meaning.info()}")
-    params, loss = fit(olvasok(TRAIN, m1.SHAKY, m1.CALM))
+    train = olvasok(TRAIN, m1.SHAKY, m1.CALM)
+    fits = fit_converged(train, starts) if starts else [fit(train)]
+    params, loss = fits[0]
     progress(f"counter: gain {params[0]:.4f}, leak {params[1]:.4f}, smooth {params[2]:.3f} (training mse {loss:.4f})")
-    res = compare(olvasok(TEST, m1.SHAKY2, m1.CALM2), counter(params, m1.SHAKY2, m1.CALM2))
+    test = olvasok(TEST, m1.SHAKY2, m1.CALM2)
+    res = compare(test, counter(params, m1.SHAKY2, m1.CALM2))
+    for p, e in fits[1:]:                                # does the verdict hang on where the search ended?
+        r = compare(test, counter(p, m1.SHAKY2, m1.CALM2))
+        worst = max(r["conditions"].items(), key=lambda kv: abs(kv[1]["diff"]))
+        progress(f"other start: training mse {e:.5f}, largest difference {worst[1]['diff']:+.3f} ({worst[0]}), {r['verdict']}")
     res.update(params=[round(x, 5) for x in params], train_mse=round(loss, 5), lexicon=meaning.info())
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, time.strftime("rival-%Y%m%d-%H%M%S.json"))

@@ -29,8 +29,10 @@ hold. The text under this section is left as it was written, with the wrong clai
    shows nothing with the other two. What mattered was how strongly the state was induced, not the multiplier.
 5. **Replication was narrow.** New Olvasó seeds, but the same 4 scripts, 6 turns and 3 wordings. With scripts as the
    independent units the effect still stands: [−0.21, −0.06].
-6. **The Olvasó's own part is open.** A fading sum of the same word weights, with no Olvasó, predicts the push before it
-   speaks at r 0.94 to 0.96, and while it speaks at about 0.74.
+6. **The Olvasó's own part in the steering is small.** A fading sum of the same word weights, with no Olvasó, predicts the
+   push before it speaks at r 0.94 to 0.96. Offline, a counter that also learns what is "usual" agrees with an Olvasó at r 0.97 (another
+   Olvasó: 0.99) and reverses after four turns as it does. The verdict by the marks set beforehand was "the Olvasó adds something",
+   by a hair, and it did not survive a better fit of the counter: [rival test](findings-20261223-rival.md).
 
 What still holds: steering changes the words and the unsteered mouth is null; the answer to "how are you?" follows the
 state in all three wordings (−0.40, −0.18, −0.23); choosing among the mouth's words carries nothing, also where the state was

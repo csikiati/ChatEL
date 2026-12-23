@@ -15,8 +15,9 @@ words, without the LLM being told what that state is? Experimental, work in prog
 | Phase II, steering | One number from its self-read scales a shaky-or-calm direction in the activations of a local Qwen2.5-0.5B | A blind rater hears it (rated ease −0.149, −0.124, −0.127 in three runs; unsteered: null) |
 
 **Correction, 2026-12-23.** The live Phase II runs did not use the NRC lexicon, as was first written, but a 24-word
-built-in list, and one of the three told wordings carries most of the steering effect. Whether the Olvasó adds
-anything beyond a running count of emotional words is open. Details are at the top of the
+built-in list, and one of the three told wordings carries most of the steering effect. Offline, a
+running count of emotional words with a sense of what is usual steers almost exactly as the Olvasó does
+([rival test](reports/findings-20261223-rival.md)). Details are at the top of the
 [Phase II findings](reports/phase2-findings.md).
 
 **What the commands run.** `web` and `chat` are the Phase I design. `talk` has the Phase II body with an unsteered
@@ -39,7 +40,7 @@ use `.venv\Scripts\python -m ...` for every command. The tests need no LLM and n
 any OpenAI-compatible API (`config.nvidia.toml`, `config.laguna.toml`, `config.nemotron.toml`): put the key in
 `apikey.txt` (git-ignored) or `CHATEL_API_KEY`, never in a config. `provider = "echo"` is a stand-in without a model.
 
-**The NRC Emotion Lexicon**, for Phase II (`talk`, `m1`, `m2`, `m3`, `m5`). It is not part of ChatEL. Its
+**The NRC Emotion Lexicon**, for Phase II (`talk`, `m1`, `m2`, `m3`, `m5`, `rival`). It is not part of ChatEL. Its
 [terms](https://saifmohammad.com/WebPages/NRC-Emotion-Lexicon.htm) allow free use for non-commercial research and
 education, forbid redistribution, and ask commercial users to contact the author. `pip install NRCLex` brings a copy
 (only its data file is read), or put a JSON of the form `{"word": ["fear", "negative"]}` at `resources/emolex.json`. If it is
@@ -65,7 +66,7 @@ python -m chatel steer                          # what the steered mouth says at
 python -m chatel m3 --steer-config config.steer.toml --rater-config config.nemotron.toml --arms steer,on --points 6 --no-pairs
 ```
 
-`python -m chatel --help` lists the rest (`chat`, `compare`, `introspect`, `decoy`, `m1`, `m2`, `m5`, `fitread`,
+`python -m chatel --help` lists the rest (`chat`, `compare`, `introspect`, `decoy`, `m1`, `m2`, `m5`, `rival`, `fitread`,
 `probe`); the design pages explain them.
 
 ## Logs and results

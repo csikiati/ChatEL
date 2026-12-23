@@ -416,6 +416,7 @@ def _main(argv=None):
     m5p.add_argument("--out", default="reports")
     rv = sub.add_parser("rival", help="offline: the Olvasó's steering against a word counter with the same 'usual'")
     rv.add_argument("--out", default="reports")
+    rv.add_argument("--starts", type=int, default=8, help="starts of the counter's fit (0: the short search of the first run)")
     stp = sub.add_parser("steer", help="the steered mouth: build its direction and show what it says at each strength")
     stp.add_argument("--steer-config", default="config.steer.toml")
     stp.add_argument("--multipliers", default="0,2,4,8")
@@ -488,7 +489,7 @@ def _main(argv=None):
         return 0
     if a.cmd == "rival":
         from . import rival
-        rival.run(a.out, lambda m: print(m, flush=True))
+        rival.run(a.out, lambda m: print(m, flush=True), a.starts)
         return 0
     if a.cmd == "probe":
         from . import probe

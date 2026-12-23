@@ -45,7 +45,7 @@ class LexiconMissing(RuntimeError):
 
 
 _MODE = os.environ.get("CHATEL_LEXICON", "nrc")     # "nrc" or "builtin"
-_RAW, _LEX, _TAGS = {}, {}, {}                      # each kept per mode
+_RAW, _LEX, _TAGS, _INFO = {}, {}, {}, {}           # each kept per mode
 
 
 def use(name):
@@ -79,8 +79,12 @@ def _raw():
 def info():
     """Which lexicon is in use, for logs and reports: its name, its size and a fingerprint of its content."""
     raw = _raw()
+    if _INFO.get(_MODE, (None,))[0] is raw:
+        return dict(_INFO[_MODE][1])
     body = json.dumps([raw, OWN], sort_keys=True, ensure_ascii=False)
-    return dict(name=_MODE, words=len(set(raw) | set(OWN)), sha=hashlib.sha256(body.encode("utf-8")).hexdigest()[:12])
+    _INFO[_MODE] = (raw, dict(name=_MODE, words=len(set(raw) | set(OWN)),
+                              sha=hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]))
+    return dict(_INFO[_MODE][1])
 
 
 def _load():
