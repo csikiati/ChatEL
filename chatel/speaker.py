@@ -9,6 +9,7 @@ Nothing about its state ever reaches the mouth. Twins are deep copies; the real 
 really says.
 """
 import copy
+import re
 
 import numpy as np
 
@@ -98,4 +99,50 @@ class Speaker:
             bursts.append(rec)
             self.rd.note(kind="burst", **rec)
             prefix = (prefix + " " + offers[best]).strip()
+        return dict(text=prefix, bursts=bursts, stopped=stopped, words=len(prefix.split()))
+
+
+SENTENCE = re.compile(r"[.!?…][\"')\]]*(?=\s|$)")
+
+
+class Flow:
+    """Speaking in the chat: one voice, a few words at a time, steered anew before each few by how the Olvasó reads itself.
+
+    The research Speaker offers five voices and lets the Olvasó choose. That choice carried nothing (phase2-findings) and
+    took most of the time, so here the mouth just speaks. The Olvasó hears every few words as its own, which moves the next
+    push. The reply ends when the model ends its line, at the first sentence end after `soft` words, or at `hard`."""
+
+    def __init__(self, reader, mouth, words=8, soft=30, hard=60, memory=12):
+        self.rd, self.mouth = reader, mouth
+        self.words, self.soft, self.hard, self.memory = words, soft, hard, memory
+
+    def speak(self, dialogue, at, on_words=None):
+        """dialogue: [(speaker, text)] so far. on_words(text, push, first): called as each few words are said."""
+        dialogue = [d for d in dialogue if d[1].strip()]
+        said = [t for who, t in dialogue if who == "self"][-3:]
+        recent = dialogue[-self.memory:]
+        bursts, prefix, stopped = [], "", "length"
+        while len(prefix.split()) < self.hard:
+            if hasattr(self.mouth, "set_state"):              # only a number of its self-reading, never words
+                self.mouth.set_state(self.rd)
+            c, ended = self.mouth.next_words(recent, prefix, self.words, len(bursts), said)
+            if not c:
+                stopped = "end" if ended else "mouth"
+                break
+            room = self.soft - len(prefix.split())
+            for m in SENTENCE.finditer(c):                    # long enough: stop where a sentence does
+                if len(c[:m.end()].split()) >= room:
+                    c, ended = c[:m.end()], True
+                    break
+            self.rd.read(c, "self", at)
+            push = getattr(self.mouth, "last_scale", 0.0)
+            rec = dict(step=len(bursts), text=c, steer=push, constancy=self.rd.s12.read_state()["constancy"])
+            bursts.append(rec)
+            self.rd.note(kind="flow", **rec)
+            if on_words:
+                on_words(c, push, not prefix)
+            prefix = (prefix + " " + c).strip()
+            if ended:
+                stopped = "end"
+                break
         return dict(text=prefix, bursts=bursts, stopped=stopped, words=len(prefix.split()))

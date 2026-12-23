@@ -20,8 +20,10 @@ running count of emotional words with a sense of what is usual steers almost exa
 ([rival test](reports/findings-20261223-rival.md)). Details are at the top of the
 [Phase II findings](reports/phase2-findings.md).
 
-**What the commands run.** `web` and `chat` are the Phase I design. `talk` has the Phase II body with an unsteered
-mouth. Steering exists only in the test bench (`steer`, `m3`).
+**What the commands run.** With `--config config.steer.toml`, `web` and `talk` are the steered chat: the Phase II body,
+and a local mouth whose activations follow the Olvasó's reading of itself. Without it, `web` and `chat` are the Phase I
+design and `talk` has the Phase II body with an unsteered mouth. The steered chat is for use, not a test: it speaks in
+one voice instead of choosing among five, so the measured results above are not about it.
 
 ## Install (Windows, PowerShell)
 
@@ -40,7 +42,7 @@ use `.venv\Scripts\python -m ...` for every command. The tests need no LLM and n
 any OpenAI-compatible API (`config.nvidia.toml`, `config.laguna.toml`, `config.nemotron.toml`): put the key in
 `apikey.txt` (git-ignored) or `CHATEL_API_KEY`, never in a config. `provider = "echo"` is a stand-in without a model.
 
-**The NRC Emotion Lexicon**, for Phase II (`talk`, `m1`, `m2`, `m3`, `m5`, `rival`). It is not part of ChatEL. Its
+**The NRC Emotion Lexicon**, for Phase II (the steered chat, `talk`, `m1`, `m2`, `m3`, `m5`, `rival`). It is not part of ChatEL. Its
 [terms](https://saifmohammad.com/WebPages/NRC-Emotion-Lexicon.htm) allow free use for non-commercial research and
 education, forbid redistribution, and ask commercial users to contact the author. `pip install NRCLex` brings a copy
 (only its data file is read), or put a JSON of the form `{"word": ["fear", "negative"]}` at `resources/emolex.json`. If it is
@@ -54,12 +56,25 @@ pip install torch --index-url https://download.pytorch.org/whl/cu126
 pip install transformers accelerate
 ```
 
+## The steered chat
+
+```
+python -m chatel --config config.steer.toml web     # in the browser: http://localhost:8765
+python -m chatel --config config.steer.toml talk    # in the terminal
+```
+
+Speak English to it. It needs the lexicon and the steered mouth above; the first start downloads the model. The
+Olvasó speaks about eight words at a time and hears them as its own. Before each few words, how much less (or more) steady
+than usual it reads itself sets how hard the model is pushed towards a shaky (or calm) voice. The model gets no word
+about this. "Than usual" needs a past, so the push is near zero at the very start. In the browser the panel shows the push under
+each few words, and the strength can be set (0 is off); in the terminal use `/steer 0`, `/steer 8` and `/state`.
+
 ## Use
 
 ```
 python -m chatel check                          # is the LLM there?
-python -m chatel web                            # the web chat with its live state (Phase I): http://localhost:8765
-python -m chatel talk                           # a Phase II chat in bursts (Ollama, unsteered)
+python -m chatel web                            # the web chat with its live state (Phase I design): http://localhost:8765
+python -m chatel talk                           # a Phase II chat (Ollama, unsteered)
 python -m chatel read examples\vers.txt --times 3   # it reads a text file three times over
 python -m chatel replay runs\<log>.jsonl        # the same run again: are the states the same?
 python -m chatel steer                          # what the steered mouth says at each strength

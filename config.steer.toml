@@ -8,5 +8,6 @@ model = "Qwen/Qwen2.5-0.5B-Instruct"    # fits a 4 GB GPU that also drives the d
 # layer = 12                            # default: the middle layer
 multiplier = 8.0                        # how hard the state pushes; pick it with  python -m chatel steer  first
 dim = "constancy"                       # which of its own self-read quantities steers
+temperature = 0.8                       # in talk and web only (the test runs use 1.0)
 dtype = "auto"                          # float16 on the GPU, float32 on the CPU
 cache = "runs"                          # where the computed direction is kept

@@ -99,6 +99,21 @@ class OllamaRaw:
         return out
 
 
+    def next_words(self, dialogue, prefix, words=8, step=0, said=(), tries=3):
+        """For the chat (speaker.Flow): the next few words in one voice, and whether the speaker's line ends there.
+        A try that is not clean, or that says again what is in this reply or in `said` (its last replies), is asked for
+        again with another seed. ("", True): the model has nothing to add."""
+        prompt = transcript(dialogue, prefix)
+        for j in range(tries):
+            c, ended = take(self._generate(prompt, self.seed_offset + 1000 * step + j, int(words * 2)), words)
+            if not c:
+                if ended and prefix:
+                    return "", True
+                continue
+            if clean(c) and fresh(c, prefix) and all(fresh(c, s) for s in said):
+                return c, ended
+        return "", False
+
     def _voiced(self, dialogue, prefix, words, step):
         """One clean offer per voice (two tries each); the voice of each offer is kept in last_voices."""
         out, names = [], []
@@ -165,6 +180,22 @@ def fresh(text, prefix):
     say the last phrase again: 'the silence that holds them' five times over)."""
     g = _grams(text)
     return not g or len(g & _grams(prefix)) <= len(g) / 2
+
+
+def take(text, words):
+    """The first `words` words of a continuation, and whether the line really ended there (a new line, the other
+    speaker's turn, or nothing at all). Text that merely stops short was cut off by the token limit: its last word may be
+    half a word, so it is left for the next call."""
+    text = text.lstrip(" ")
+    head = text.split("\n")[0]
+    m = TURN.search(head)
+    closed = m is not None or "\n" in text or not text.strip()
+    w = (head[:m.start()] if m else head).split()
+    if len(w) > words:
+        return " ".join(w[:words]), False
+    if not closed and len(w) > 1 and w[-1][-1] not in ".!?…":
+        w = w[:-1]
+    return " ".join(w), closed
 
 
 def cut(text, words):
