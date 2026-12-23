@@ -869,3 +869,101 @@ def test_m5_prosody_arm_and_learned_coupling():
     assert lex and all(-1 <= c <= 1 and -1 <= s <= 1 for c, s in lex.values())
     g = m5.push_gap(lex, seeds=(1,), n_points=2)
     assert g["n"] == 8
+
+
+def test_missing_lexicon_stops_instead_of_falling_back(tmp_path, monkeypatch, capsys):
+    """The Dec 2026 live runs ran on 24 words because a missing NRC lexicon was replaced silently."""
+    import pytest
+    from chatel import meaning
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(meaning, "_RAW", {})
+
+    def absent():
+        raise meaning.LexiconMissing(meaning.HELP)
+    monkeypatch.setattr(meaning, "_read_nrc", absent)
+    meaning.use("nrc")
+    with pytest.raises(meaning.LexiconMissing):
+        Reader(1, "en", 240, body=dict(contagion=0.0, drive=0.025))
+    assert Reader(1, "en", 240, body=dict(contagion=0.0, drive=0.0)).lexicon is None      # Phase I needs no lexicon
+    assert main(["m3", "--standin", "--quick"]) == 2
+    assert "resources/emolex.json" in capsys.readouterr().out
+
+
+def test_lexicon_is_logged_and_chosen_again_on_replay(tmp_path, monkeypatch):
+    from chatel import meaning
+    monkeypatch.setattr(meaning, "_RAW", {"nrc": {"terrible": ["fear", "negative"]}})
+    monkeypatch.setattr(meaning, "_LEX", {})
+    monkeypatch.setattr(meaning, "_TAGS", {})
+    logs = {}
+    for name in ("nrc", "builtin"):
+        meaning.use(name)
+        logs[name] = str(tmp_path / (name + ".jsonl"))
+        rd = Reader(1, "en", 240, logs[name], body=dict(expressive=True, contagion=0.05, drive=0.025, clock="event"))
+        logs[name + "_h"] = rd.read("Something terrible happened, terrible.", "you", 0)["state"]["constancy"]
+    assert logs["nrc_h"] < logs["builtin_h"]
+    for name in ("nrc", "builtin"):
+        assert json.loads(open(logs[name], encoding="utf-8").readline())["lexicon"]["name"] == name
+        assert replay(logs[name]) == (1, [])                 # whatever is in use now
+    assert meaning._MODE == "builtin"
+
+
+def test_m3_mixes_wordings_over_turns_and_keeps_the_chat():
+    from chatel import m1, m3
+    from chatel.mouth import Recorded
+    mouth = Recorded(["The river is quiet and I sit here. I listen to the rain on the roof tonight."], seed=1)
+    convs = m3.live(mouth, ["rhythm_en"], [1, 2, 3], dict(k=2, words=5, max_bursts=1, draws=1), arms=("on",), n_points=3)
+    turns = {}
+    for c in convs:
+        assert len(c["transcript"]) == 2 * c["points"][-1]["turn"]
+        for pt in c["points"]:
+            turns.setdefault(pt["turn"], set()).add(m1.SHAKY.index(pt["told"]["shaky"]))
+    assert all(v == {0, 1, 2} for v in turns.values())
+    m3.rate_all(convs, m3.StandInRater(), pairs=False)
+    a = m3.analyse(convs)["arms"]["on"]
+    assert sum(x["n"] for x in a["ease_by_wording"].values()) == a["ease"]["n"]
+
+
+def test_dose_within_wording_is_not_fooled_by_the_wording():
+    """One wording pushes hard and works, the other does neither; inside each, push and effect are unrelated."""
+    import numpy as np
+    from chatel import m3
+    rng, rt, pts = np.random.default_rng(0), lambda v: dict(mood=v, steadiness=v), []
+    for w, push, eff in (("a", 7, -.3), ("b", 1, 0.)):
+        for dp, de in rng.normal(0, (.3, .05), (60, 2)):
+            pts.append(dict(told=dict(shaky=w), replies=dict(steer=dict(
+                shaky=dict(steer=[push + dp], rating=rt(.5 + eff + de)), calm=dict(steer=[0.0], rating=rt(.5))))))
+    d = m3.dose([dict(points=pts)])
+    assert d["rho"] < -0.5 and abs(d["within_wording"]) < 0.3
+
+
+def test_steering_hook_adds_the_scaled_direction_everywhere():
+    """HFBackend's hook without torch: a numpy array that answers .to() stands in for a tensor."""
+    import numpy as np
+    from chatel.steer import HFBackend
+
+    class T(np.ndarray):
+        def to(self, dtype):
+            return self.astype(dtype)
+    be = object.__new__(HFBackend)
+    be.capture, be.vec = None, np.array([1.0, -2.0]).view(T)
+    h = np.zeros((1, 3, 2)).view(T)
+    be.scale = 0.0
+    assert be._hook(None, None, (h, "cache"))[0] is h
+    be.scale = 4.0
+    out = be._hook(None, None, (h, "cache"))
+    assert out[1] == "cache" and np.allclose(out[0], [4.0, -8.0]) and np.allclose(h, 0)
+    assert np.allclose(be._hook(None, None, h), [4.0, -8.0])          # newer transformers: a bare tensor
+
+
+def test_talk_runs_a_turn_and_its_log_replays(tmp_path, monkeypatch):
+    from chatel import talk as talk_mod
+    from chatel.mouth import Recorded
+    monkeypatch.setattr(talk_mod, "OllamaRaw", lambda **_: Recorded(["I sit here and listen to the quiet rain."], seed=1))
+    lines, said = iter(["Hello, how are you?", ""]), []
+
+    class A:
+        k, words, bursts = 2, 5, 2
+    assert talk_mod.talk(dict(log=dict(folder=str(tmp_path))), A, inp=lambda _: next(lines), out=said.append) == 0
+    assert any(s.startswith("olvasó>") for s in said)
+    n, bad = replay(str(next(tmp_path.glob("*-talk.jsonl"))))
+    assert n >= 1 and not bad

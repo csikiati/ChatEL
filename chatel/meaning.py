@@ -13,8 +13,10 @@ a word enters through channels the engine already has, so its own dynamics do th
 
 Word emotions come from the NRC Emotion Lexicon (Mohammad and Turney 2013; research use only, not bundled). Install
 it with `pip install NRCLex` (only its data file is read), or put the JSON at resources/emolex.json. A short list of
-words about steadiness itself is built in, since the lexicon has few of them.
+words about steadiness itself is built in, since the lexicon has few of them. If the lexicon is missing, that is an
+error; the built-in list alone is used only when asked for (use("builtin")).
 """
+import hashlib
 import json
 import os
 
@@ -32,33 +34,79 @@ OWN = {
     "still": ("trust",), "held": ("trust",), "together": ("trust",), "here": ("trust",), "with": (),
 }
 
-_LEX = None
+HELP = ("the NRC Emotion Lexicon is not installed, and what words mean acts on this Olvasó through it. Either put it at "
+        "resources/emolex.json (or `pip install NRCLex`; free for non-commercial research only), or choose the short "
+        'built-in word list on purpose: lexicon = "builtin" in [olvaso] (or CHATEL_LEXICON=builtin). The two give '
+        "different results; the live runs of Dec 2026 used the built-in list.")
+
+
+class LexiconMissing(RuntimeError):
+    """Raised instead of falling back silently (which is how the Dec 2026 live runs came to run without NRC)."""
+
+
+_MODE = os.environ.get("CHATEL_LEXICON", "nrc")     # "nrc" or "builtin"
+_RAW, _LEX, _TAGS = {}, {}, {}                      # each kept per mode
+
+
+def use(name):
+    """Choose the lexicon: "nrc" (the full one; an error if it is not there) or "builtin" (only the words in OWN).
+    Returns the one used before."""
+    global _MODE
+    if name not in ("nrc", "builtin"):
+        raise ValueError(f"unknown lexicon {name!r}: nrc or builtin")
+    old, _MODE = _MODE, name
+    return old
+
+
+def _read_nrc():
+    path = os.path.join("resources", "emolex.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    try:
+        import importlib.resources as ir
+        return json.loads(ir.files("nrclex.data").joinpath("nrc_en.json").read_text(encoding="utf-8"))
+    except (ImportError, OSError):
+        raise LexiconMissing(HELP) from None
+
+
+def _raw():
+    if _MODE not in _RAW:
+        _RAW[_MODE] = _read_nrc() if _MODE == "nrc" else {}
+    return _RAW[_MODE]
+
+
+def info():
+    """Which lexicon is in use, for logs and reports: its name, its size and a fingerprint of its content."""
+    raw = _raw()
+    body = json.dumps([raw, OWN], sort_keys=True, ensure_ascii=False)
+    return dict(name=_MODE, words=len(set(raw) | set(OWN)), sha=hashlib.sha256(body.encode("utf-8")).hexdigest()[:12])
 
 
 def _load():
-    global _LEX
-    if _LEX is not None:
-        return _LEX
-    lex = {}
-    path = os.path.join("resources", "emolex.json")
-    try:
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lex = json.load(f)
-        else:
-            import importlib.resources as ir
-            lex = json.loads(ir.files("nrclex.data").joinpath("nrc_en.json").read_text(encoding="utf-8"))
-    except Exception:
-        lex = {}
-    _LEX = {w: tuple(e for e in es if e in EMOTIONS) for w, es in lex.items()}
-    for w, es in OWN.items():
-        _LEX[w] = tuple(dict.fromkeys(_LEX.get(w, ()) + es))
-    return _LEX
+    if _MODE not in _LEX:
+        lex = {w: tuple(e for e in es if e in EMOTIONS) for w, es in _raw().items()}
+        for w, es in OWN.items():
+            lex[w] = tuple(dict.fromkeys(lex.get(w, ()) + es))
+        _LEX[_MODE] = lex
+    return _LEX[_MODE]
 
 
-def available():
-    """True when the full lexicon is there (not only the built-in steadiness words)."""
-    return len(_load()) > len(OWN)
+def tags(word):
+    """All of the lexicon's tags for a word (emotions plus positive/negative); the built-in steadiness words replace
+    the lexicon's tags for those words."""
+    if _MODE not in _TAGS:
+        t = {w: frozenset(es) for w, es in _raw().items()}
+        for w, es in OWN.items():
+            t[w] = frozenset(es + (("negative",) if set(es) & {"fear", "sadness"} else ("positive",) if es else ()))
+        _TAGS[_MODE] = t
+    return _TAGS[_MODE].get(word.lower(), frozenset()) if word else frozenset()
+
+
+def words():
+    """Every word the lexicon in use has tags for."""
+    tags("a")
+    return sorted(_TAGS[_MODE])
 
 
 def emotions(word):

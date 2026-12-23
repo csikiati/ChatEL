@@ -12,7 +12,7 @@ authors = [{name = "Attila Csiki"}]
 readme = "README.md"
 dependencies = [
     "numpy",
-    "endolexis @ git+https://github.com/csikiati/endolexis",
+    "endolexis @ git+https://github.com/csikiati/endolexis@1e880949dfa1d81af1de09aaebd18e50a4bf26ad",  # 0.4.0, the commit every run used
 ]
 
 [project.optional-dependencies]

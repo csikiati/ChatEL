@@ -13,6 +13,7 @@ import endolexis
 from endolexis import reset, OL
 
 from .body import LivedOlvaso, Resonance, hesitation_marks
+from . import meaning
 from .meaning import Meaning
 from .self12 import Self12, DIMS
 from .textsense import word_events, message_features, detect_lang
@@ -58,6 +59,8 @@ def configure(o):
     BODY["clock"] = str(o.get("clock", "tick"))
     BODY["hesitation"] = bool(o.get("hesitation", False))
     BODY["thr"] = float(o.get("thr", 2.5))
+    if "lexicon" in o:                    # "nrc" (default) or "builtin"; CHATEL_LEXICON sets it without a config
+        meaning.use(str(o["lexicon"]))
 
 
 def _seen(ev, msg):
@@ -89,6 +92,8 @@ class Reader:
         self.body = dict(BODY if body is None else body)
         for k, v in dict(meaning=False, drive=0.0, throat=False, clock="tick", hesitation=False, thr=2.5).items():
             self.body.setdefault(k, v)
+        # what words mean acts on it only with one of these on; then the lexicon must be there (LexiconMissing if not)
+        self.lexicon = meaning.info() if self.body["drive"] or self.body["meaning"] else None
         self.meaning = Meaning()
         self.resonance = Resonance()
         reset(RECALL=True, VOICES=True, CONTAGION=self.body["contagion"], THR=self.body["thr"])
@@ -107,6 +112,7 @@ class Reader:
             os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
             self._write(dict(type="start", chatel=_version(), endolexis=getattr(endolexis, "__version__", "?"),
                              seed=seed, lang=lang, max_quiet_ticks=max_quiet_ticks, settings=self.settings, body=self.body,
+                             lexicon=self.lexicon,
                              wall=time.strftime("%Y-%m-%d %H:%M:%S")))
 
     def _write(self, rec):
@@ -196,13 +202,24 @@ def replay(log_path, tol=1e-6):
         recs = [json.loads(l) for l in f if l.strip()]
     st = recs[0]
     assert st["type"] == "start", "a log starts with its start record"
+    # logs written before the lexicon was recorded (Dec 2026) come from machines without NRC: the built-in words
+    old = meaning.use((st.get("lexicon") or dict(name="builtin"))["name"])
+    try:
+        return _replay(st, recs[1:], tol)
+    finally:
+        meaning.use(old)
+
+
+def _replay(st, recs, tol):
     rd = Reader(st["seed"], st["lang"], st["max_quiet_ticks"], body=st.get("body", dict(expressive=False, contagion=0.0)))
+    if st.get("lexicon") and rd.lexicon != st["lexicon"]:
+        raise ValueError(f"the log was written with lexicon {st['lexicon']}, this machine has {rd.lexicon}")
     if st.get("settings", {}).get("scramble") is not None:
         from .body import scrambled_lexicon
         rd.resonance.scramble = scrambled_lexicon(st["settings"]["scramble"])
     bad = []
     n = 0
-    for rec in recs[1:]:
+    for rec in recs:
         if rec["type"] != "read":
             continue
         got = rd.read(rec["text"], rec["speaker"], rec["at"])

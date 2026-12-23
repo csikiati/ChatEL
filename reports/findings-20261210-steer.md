@@ -1,5 +1,9 @@
 # Steering the mouth's insides (Phase II, vector level): plan and pass marks
 
+> **Correction, 2026-12-23.** These live runs used the 24 built-in words, not the NRC lexicon, and one of the three told
+> wordings carries most of the effect. The dose and response does not hold within a wording.
+> See the top of [phase2-findings](phase2-findings.md).
+
 Written 2026-12-10, before any live run.
 
 ## Why

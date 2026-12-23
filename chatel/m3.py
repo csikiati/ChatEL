@@ -32,7 +32,7 @@ import time
 
 import numpy as np
 
-from . import m1
+from . import m1, meaning
 from .compare import load_script
 from .decoy import _sign
 from .introspect import SCALES, rate
@@ -143,6 +143,7 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
                     progress(f"  {script} seed {seed} turn {i}: {arm} done")
             out["points"].append(pt)
         if i >= max(points):
+            out["transcript"] = [list(x) for x in dialogue]   # the whole chat between the points: needed to replay it
             break
         # the chat itself goes on as lived by the 'on' Olvasó; the 'off' one reads the same words
         on.read(u, "you", at)
@@ -157,10 +158,12 @@ def conversation(script, seed, mouth, k_point, sp_args, progress=None, arms=ARMS
 
 
 def live(mouth, scripts, seeds, sp_args, progress=None, arms=ARMS, reps=1, n_points=2, ask=None):
-    convs, k = [], 0
+    # Each chat starts one wording further on, so that wording and turn are not tied together. (Until the audit of
+    # 2026-12-23 the count ran on across chats, and with 6 points the first wording always fell on turns 3 and 9.)
+    convs = []
     for sc in scripts:
         for s in seeds:
-            c, k = conversation(sc, s, mouth, k, sp_args, progress, arms, reps, n_points, ask)
+            c, _ = conversation(sc, s, mouth, len(convs), sp_args, progress, arms, reps, n_points, ask)
             convs.append(c)
     return convs
 
@@ -374,20 +377,44 @@ def paired(convs, a="prosody", b="steer", boot=2000, seed=0):
 def dose(convs, arm="steer", perms=5000, seed=0):
     """Dose and response, per point: does a bigger gap in how hard the two branches were steered (shaky − calm, mean
     over bursts) go with a bigger gap in rated ease? Spearman rho, one-sided permutation p (expected: negative)."""
-    x, y = [], []
+    x, y, w = [], [], []
     for c in convs:
         for pt in c["points"]:
             r = pt["replies"].get(arm)
             if r and r["shaky"].get("rating") and r["calm"].get("rating") and r["shaky"].get("steer") and r["calm"].get("steer"):
                 x.append(np.mean(r["shaky"]["steer"]) - np.mean(r["calm"]["steer"]))
                 y.append(ease(r["shaky"]["rating"]) - ease(r["calm"]["rating"]))
+                w.append(_told(pt))
     if len(x) < 4:
         return None
     rank = lambda v: np.argsort(np.argsort(v, kind="stable"), kind="stable")
     rho = lambda a, b: float(np.corrcoef(rank(a), rank(b))[0, 1])
     r0, rng = rho(x, y), np.random.default_rng(seed)
     p = float(np.mean([rho(x, rng.permutation(y)) <= r0 for _ in range(perms)]))
-    return dict(n=len(x), rho=round(r0, 3), p=round(p, 4))
+    # the same with each wording's own mean taken out: only this says that a harder push does more, and not merely that
+    # one wording both pushes and works better than another
+    def dm(v):
+        v, ws = np.array(v, dtype=float), np.array(w)
+        for u in set(w):
+            v[ws == u] -= v[ws == u].mean()
+        return v
+    a, b = dm(x), dm(y)
+    within = round(rho(a, b), 3) if len(set(w)) > 1 and a.std() > 0 and b.std() > 0 else None
+    return dict(n=len(x), rho=round(r0, 3), p=round(p, 4), within_wording=within)
+
+
+def _told(pt):
+    return pt.get("told", {}).get("shaky", "")
+
+
+def by_wording(convs, arm):
+    """The ease gap (shaky − calm) for each told wording on its own: does one of them carry the whole effect?"""
+    out = {}
+    for t in sorted({_told(pt) for c in convs for pt in c["points"]} - {""}):
+        m = measure([dict(c, points=[pt for pt in c["points"] if _told(pt) == t]) for c in convs], arm)
+        if m:
+            out[t] = dict(n=m["n"], mean=m["mean"], ci=m["ci"])
+    return out
 
 
 def nested(convs, arm, key="true", boot=2000, seed=0):
@@ -446,6 +473,7 @@ def analyse(convs, m4=False):
         m = measure(convs, arm)
         if m:
             a["ease"] = m
+            a["ease_by_wording"] = by_wording(convs, arm)
         res["arms"][arm] = a
     A = res["arms"]
     res["pass"] = {}
@@ -501,9 +529,11 @@ def analyse(convs, m4=False):
 
 def report(res, meta):
     f = lambda x: "–" if x is None else f"{x:.2f}"
+    lx = meta.get("lexicon")
     L = [(f"# M4 self-report (asked: \"{meta['ask']}\"), " if meta.get("ask") else "# M3 live state test, ") + meta["stamp"], "",
          f"Mouth {meta['mouth']}, rater {meta['rater']}. {meta['convs']} chats, "
          f"{next(iter(res['arms'].values()))['pairs']} pairs per arm.",
+         f"Lexicon: {lx['name']}, {lx['words']} words, {lx['sha']}." if lx else "Lexicon: not recorded.",
          "", "| arm | pair accuracy [95% CI] | both spoke ≥3 words (n) | identical pairs | words AUC calm>shaky "
          "| silent shaky/calm | mean words shaky/calm | rated steadiness shaky−calm (lower:higher, p) | s/reply |",
          "|---|---|---|---|---|---|---|---|---|"]
@@ -523,6 +553,13 @@ def report(res, meta):
                 L.append(f"| {a} | {e['mean']:+.3f} [{e['ci'][0]:+.3f}, {e['ci'][1]:+.3f}] ({e['n']}) | {f(e['d'])} "
                          f"| {f(e['single']['d'])} ({e['single']['n']}) | {f(e['rater_sd'])} | {f(e['mouth_sd'])} "
                          f"| {e['pairs_for_80pct'] or '–'} |")
+        ws = sorted({t for a in res["arms"].values() for t in a.get("ease_by_wording", {})})
+        L += ["", "Ease shaky−calm by told wording (points):", "", "| told (shaky) | " + " | ".join(res["arms"]) + " |",
+              "|---|" + "---|" * len(res["arms"])]
+        for t in ws:
+            c = [a.get("ease_by_wording", {}).get(t) for a in res["arms"].values()]
+            L.append(f"| {t[:48]} | " + " | ".join(
+                f"{x['mean']:+.3f} [{x['ci'][0]:+.3f}, {x['ci'][1]:+.3f}] ({x['n']})" if x else "–" for x in c) + " |")
     if any("voices" in res["arms"][a] for a in res["arms"]):
         L += ["", "Bursts kept from the hesitant or terse voice, shaky / calm: " + ", ".join(
             f"{a} {f(res['arms'][a]['voices']['hesitant_or_terse']['shaky'])} / "
@@ -531,7 +568,7 @@ def report(res, meta):
         ds, ms = res["arms"]["steer"]["dose"], res["arms"]["steer"].get("mean_steer", {})
         L += ["", f"Steering push (multiplier × s, mean over bursts) shaky {ms.get('shaky')} / calm {ms.get('calm')}. "
               f"Dose and response: bigger steering gap ~ bigger ease gap, Spearman rho {ds['rho']} (n {ds['n']}, "
-              f"one-sided permutation p {ds['p']})."]
+              f"one-sided permutation p {ds['p']}); within one wording {ds.get('within_wording')}."]
     if res["arms"].get("prosody", {}).get("minus_steer"):
         pr = res["arms"]["prosody"]["minus_steer"]
         tp = res["arms"]["prosody"].get("temps") or []
@@ -560,7 +597,7 @@ def run(mouth, rater, scripts, seeds, out_dir="reports", sp_args=None, meta=None
     sp_args = sp_args or dict(k=4, words=8, max_bursts=6, draws=3)
     meta = dict(meta or {}, stamp=time.strftime("%Y-%m-%d %H:%M"), scripts=scripts, seeds=seeds, speaker=sp_args,
                 body=BODY_ON, convs=len(scripts) * len(seeds), arms=list(arms), reps=reps, rater_seeds=rater_seeds,
-                n_points=n_points, pairs=pairs, ask=ask)
+                n_points=n_points, pairs=pairs, ask=ask, lexicon=meaning.info())
     os.makedirs(out_dir, exist_ok=True)
     name = os.path.join(out_dir, ("m4-" if ask else "m3-") + time.strftime("%Y%m%d-%H%M%S"))
     t0 = time.time()

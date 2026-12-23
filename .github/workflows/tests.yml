@@ -22,4 +22,5 @@ jobs:
       - run: python -m pip install --upgrade pip
       - run: pip install -e ".[test]"
       # No Ollama here: the tests use the "echo" stand-in LLM.
+      # No NRC lexicon either (non-commercial, not ours to redistribute): tests/conftest.py picks the built-in word list.
       - run: pytest -q

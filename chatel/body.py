@@ -12,12 +12,12 @@ Three things are added, each off by default so that Phase I runs replay exactly:
            habituation to the outside and the fading word and screen relax in closed form. Nothing is learned
            during it and no noise is drawn.
 """
-import json
 import math
-import os
 
 from endolexis import Olvaso, OL
 from endolexis.engine import oclip, body_look
+
+from .meaning import tags, words
 
 
 TICK_S = 0.25          # one tick is a quarter second in the Olvasó's time
@@ -93,33 +93,6 @@ STEADY = dict(fear=-1.0, sadness=-0.6, anger=-0.6, disgust=-0.4, surprise=-0.3, 
               trust=0.8, joy=0.5, positive=0.4)
 CHARGE = dict(anger=0.5, anticipation=0.4, joy=0.3, surprise=0.5, fear=0.5, sadness=-0.4)
 
-_TAGS = None
-
-
-def tags(word):
-    """The lexicon's tags for a word (emotions plus positive/negative); the built-in steadiness words of
-    chatel/meaning.py replace the lexicon's tags for those words."""
-    global _TAGS
-    if _TAGS is None:
-        from .meaning import OWN, _load
-        _load()
-        raw = {}
-        path = os.path.join("resources", "emolex.json")
-        try:
-            if os.path.exists(path):
-                with open(path, encoding="utf-8") as f:
-                    raw = json.load(f)
-            else:
-                import importlib.resources as ir
-                raw = json.loads(ir.files("nrclex.data").joinpath("nrc_en.json").read_text(encoding="utf-8"))
-        except Exception:
-            raw = {}
-        _TAGS = {w: frozenset(t) for w, t in raw.items()}
-        for w, es in OWN.items():
-            _TAGS[w] = frozenset(es + (("negative",) if set(es) & {"fear", "sadness"} else ("positive",) if es else ()))
-    return _TAGS.get(word.lower(), frozenset()) if word else frozenset()
-
-
 def word_drive(word):
     """(charge, steadiness, contact, effort) push of one word, before fading."""
     ts = tags(word)
@@ -179,8 +152,7 @@ class Resonance:
 def scrambled_lexicon(seed=0):
     """A control: every lexicon word is read as the meaning of another, random lexicon word."""
     import random
-    tags("a")
-    ws = sorted(_TAGS)
+    ws = words()
     perm = ws[:]
     random.Random(seed).shuffle(perm)
     return dict(zip(ws, perm))

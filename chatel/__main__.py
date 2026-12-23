@@ -207,7 +207,7 @@ def _scripts(given):
 
 
 def cmd_m3(cfg, a):
-    from . import m3
+    from . import m3, meaning
     from . import llm as llm_mod
     from .mouth import OllamaRaw, Recorded, VOICES
     say = lambda m: print(m, flush=True)
@@ -221,6 +221,7 @@ def cmd_m3(cfg, a):
         res, path = m3.rate_and_report(a.rate, rater, say)
         print("written to", path)
         return 0
+    say(f"lexicon {meaning.info()}")                 # before the model loads: stops here if NRC is not installed
     scripts = ["emotions_en", "philosophy_en", "reading_en", "rhythm_en"]
     s0 = a.first_seed if a.first_seed is not None else cfg["olvaso"]["seed"]
     seeds = [s0 + k for k in range(a.seeds)]
@@ -334,6 +335,15 @@ def cmd_introspect(cfg, a):
 
 
 def main(argv=None):
+    from .meaning import LexiconMissing
+    try:
+        return _main(argv)
+    except LexiconMissing as ex:
+        print(f"stopped: {ex}")
+        return 2
+
+
+def _main(argv=None):
     p = argparse.ArgumentParser(prog="python -m chatel", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", help="settings file (default: config.toml here)")

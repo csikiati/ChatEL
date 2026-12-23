@@ -1,5 +1,9 @@
 # M3, the big run: does the lived state reach a blind rater? (written before the run)
 
+> **Correction, 2026-12-23.** This live run used the 24 built-in words, not the NRC lexicon, so the state was weakly induced at
+> about two thirds of the points. Where it was strong the result is still null (+0.03 [−0.02, +0.08], 30 points).
+> See the top of [phase2-findings](phase2-findings.md).
+
 Attila chose the big on/off run (2026-12-10), after the measurement bench passed on the relay arm
 (reports/findings-20261210-measure.md). Code: chatel/m3.py (`--points`, `--reps`, `--no-pairs`).
 

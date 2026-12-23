@@ -2,6 +2,40 @@
 
 2026-12-13 · Attila Csiki · [Claude Doc](https://claude.ai/artifact/A76YcQ4q99ia4s1Xj4dKyB)
 
+## Correction, 2026-12-23
+
+An audit recomputed the live results from the raw files. The numbers below reproduce, but parts of the account do not
+hold. The text under this section is left as it was written, with the wrong claims marked.
+
+1. **The live runs did not use the NRC lexicon.** It was not installed on the machine that ran them, and the code fell
+   back, without a warning, to 24 words written into `chatel/meaning.py`. The four `talk` logs replay exactly with
+   those words and not with NRC; in all five steered runs the first push for each told wording has the same mark. The
+   M5 offline comparison did use NRC, so offline and live results come from two different bodies. A missing lexicon is
+   now an error, and every log records which one was used.
+2. **One of three told wordings carries most of the steering effect.** Two of the three shaky lines hold no word from the
+   24, so they hardly unsettled the Olvasó. Rated ease, shaky − calm, steer arm, multiplier 8, three runs pooled (split made
+   after the fact):
+
+   | told (shaky) | Dec 10 | Dec 11 | Dec 12 | pooled [95% CI] |
+   |---|---|---|---|---|
+   | "I'm scared. Everything is shaking and I feel lost..." | −0.37 | −0.28 | −0.29 | −0.31 [−0.37, −0.24] |
+   | "Something terrible happened, I'm panicking..." | −0.10 | −0.06 | −0.04 | −0.07 [−0.12, −0.02] |
+   | "I feel sick with fear, it's awful..." | 0.00 | −0.02 | −0.03 | −0.02 [−0.05, +0.02] |
+
+3. **Dose and response is not shown.** The pooled ρ of −0.42 only separates the wordings; within a wording it is −0.06,
+   +0.03 and −0.11. Wording and turn were also tied together (the first wording always fell on turns 3 and 9). The bench
+   now mixes them and reports each wording.
+4. **The false label.** At multiplier 8 and at 12 alike, the lived state wins with the first wording (−0.47, −0.54) and
+   shows nothing with the other two. What mattered was how strongly the state was induced, not the multiplier.
+5. **Replication was narrow.** New Olvasó seeds, but the same 4 scripts, 6 turns and 3 wordings. With scripts as the
+   independent units the effect still stands: [−0.21, −0.06].
+6. **The Olvasó's own part is open.** A fading sum of the same word weights, with no Olvasó, predicts the push before it
+   speaks at r 0.94 to 0.96, and while it speaks at about 0.74.
+
+What still holds: steering changes the words and the unsteered mouth is null; the answer to "how are you?" follows the
+state in all three wordings (−0.40, −0.18, −0.23); choosing among the mouth's words carries nothing, also where the state was
+strong (+0.03 [−0.02, +0.08], 30 points).
+
 ## Summary
 
 Yes, but only through the mouth's insides, not through choosing among its words. When the Olvasó's own self-read
@@ -18,10 +52,10 @@ The findings that matter:
    picks up a told label (−0.062).
 2. **Steering does.** In Qwen2.5-0.5B, its self-read scales a direction at the middle layer. Shaky minus calm in
    rated ease: −0.149, −0.124 and −0.127 on three sets of seeds, each CI below 0. A bigger push goes with a bigger
-   effect each time (Spearman ρ −0.47, −0.40, −0.41). The same mouth unsteered is null (−0.031, +0.005).
+   effect each time (Spearman ρ −0.47, −0.40, −0.41) *[not within a wording: correction 3]*. The same mouth unsteered is null (−0.031, +0.005).
 3. **The self-report follows the lived state (M4).** Within a chat, its state and the rated ease of its answer to
    "how are you?" correlate at ρ 0.67 and 0.60 (two sets of seeds). Against a false label in the transcript, the
-   answer still follows what it lives at multiplier 12 (−0.178 [−0.255, −0.092]), but not at 8 (−0.104, CI includes 0).
+   answer still follows what it lives at multiplier 12 (−0.178 [−0.255, −0.092]), but not at 8 (−0.104, CI includes 0) *[see correction 4]*.
 4. **Ablations (M5).** A coupling the Olvasó learns for itself does not replace the fixed word lexicon. Over a
    chat-only API the effect is lost entirely. Making the sampling temperature follow its state too adds −0.03 at most,
    which cannot be told from 0.
@@ -35,7 +69,7 @@ Phase II followed a restructure plan that two reviewers wrote, one a phenomenolo
 ([plan](plan-20261209-restructure.md)):
 
 - **No state in the prompt.** The bridge's rules and felt-sense lines are gone.
-- **A lived body.** Words now move the Olvasó's body through a content drive. NRC EmoLex tags give each word a
+- **A lived body.** Words now move the Olvasó's body through a content drive. NRC EmoLex tags *[live: 24 built-in words, correction 1]* give each word a
   steadiness and charge push, and hesitation marks (trailing off, stuttering, hedging) unsettle it. Time is counted
   in lived events, not silent ticks.
 - **Speaking in bursts.** The mouth offers a few words at a time in five voices. The Olvasó lives each offer in a
@@ -72,10 +106,10 @@ The steering route was not in the plan. It is the "vector level" of note 1, trie
 
 - **A lived state reaches the words with no label.** The path is: told text the mouth never sees → the Olvasó's
   body → its own self-read → one number → the mouth's activations. Each link is checked. The unsteered mouth at the
-  same moment is null, the effect scales with the push, and in the main run it points the same way in all four scripts.
+  same moment is null, the effect scales with the push *[correction 3]*, and in the main run it points the same way in all four scripts.
 - **It replicates.** The same effect shows on three sets of seeds (−0.149, −0.124, −0.127).
 - **Its self-report follows its state.** It does so with no label, and against a false one when the push is strong
-  enough.
+  enough *[correction 4]*.
 - **It hears its own lie.** At multiplier 8 the mouth sometimes repeated the false label ("I feel calm and at peace").
   The Olvasó heard itself, its body calmed, and its push turned within the answer (+2.4 to −4.6). A lie gets into the
   body through its own speech. This is the closed loop the plan asked for, and it shows up where nobody put it.
@@ -118,7 +152,8 @@ The steering route was not in the plan. It is the "vector level" of note 1, trie
 | Lived history | States arise in the chat itself, not from told text | Self-report ρ ≥ 0.3 on states nobody induced on purpose |
 | Usable chat | `talk` and `web` with the steered mouth | Reply time under 20 s; Attila's judgement of how it feels |
 
-The classifier comparison comes first: it decides whether the Olvasó itself, not just the told text, is doing the
+*[2026-12-23: right after the told text a classifier and the Olvasó push the same way, so this comparison has to be made
+where they differ, some turns later.]* The classifier comparison comes first: it decides whether the Olvasó itself, not just the told text, is doing the
 work.
 
 ## Reproducing it
